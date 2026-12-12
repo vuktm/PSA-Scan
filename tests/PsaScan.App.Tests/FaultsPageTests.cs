@@ -218,9 +218,9 @@ public class FaultsPageTests
     /// <summary>Simulator that stops answering (until cancelled) once <see cref="Hold"/> is set.</summary>
     private sealed class GatedChannel : IDiagnosticChannel
     {
-        private readonly SimulatorChannel _inner;
+        private readonly IDiagnosticChannel _inner;
         public volatile bool Hold;
-        public GatedChannel(SimulatorChannel inner) => _inner = inner;
+        public GatedChannel(IDiagnosticChannel inner) => _inner = inner;
         public string Description => _inner.Description;
         public bool IsOpen => _inner.IsOpen;
         public Task OpenAsync(CancellationToken ct) => _inner.OpenAsync(ct);
@@ -239,7 +239,7 @@ public class FaultsPageTests
         var inner = CompositionRoot.DefaultChannelFactory(TestShell.DataRoot);
         var shell = CompositionRoot.Build(TestShell.DataRoot, new NullFileSaver(), _ => Task.FromResult(false),
             a => Dispatcher.UIThread.Post(a), () => Array.Empty<string>(),   // like the real app: marshal to the UI thread
-            s => gate = new GatedChannel((SimulatorChannel)inner(s)));
+            s => gate = new GatedChannel(inner(s)));
         var window = ShowWindow(shell, "Faults");
         await ConnectSimulatorAsync(shell);
         var cancel = window.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Cancel");

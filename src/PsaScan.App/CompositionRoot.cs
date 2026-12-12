@@ -1,4 +1,5 @@
 using PsaScan.Core.Database;
+using PsaScan.Core.LiveData;
 using PsaScan.Core.Logging;
 using PsaScan.Core.Transport;
 using PsaScan.Core.Transport.Elm327;
@@ -10,6 +11,9 @@ namespace PsaScan.App;
 /// <summary>Loads the data files and builds the view-models. Has no UI types, so tests can call it directly.</summary>
 public static class CompositionRoot
 {
+    /// <summary>The only vehicle with live readings today; the demo simulator answers as this car.</summary>
+    private const string DemoVehicleFolder = "citroen-c4-picasso-b78";
+
     public const string DefaultWiFiHost = "192.168.0.10";
 
     /// <summary>Builds the shell view-model. Throws if the data files cannot be loaded.</summary>
@@ -45,8 +49,10 @@ public static class CompositionRoot
         AdapterKind.WiFi => new Elm327Channel(new TcpByteStream(
             string.IsNullOrWhiteSpace(s.Host) ? throw new InvalidOperationException("Enter the adapter's address first.") : s.Host,
             s.Port)),
-        AdapterKind.Simulator => new SimulatorChannel(TrafficLog.FromJson(
-            File.ReadAllText(Path.Combine(dataRoot, "recordings", "b78-demo.json")))),
+        AdapterKind.Simulator => new LiveSimulatorChannel(
+            new SimulatorChannel(TrafficLog.FromJson(
+                File.ReadAllText(Path.Combine(dataRoot, "recordings", "b78-demo.json")))),
+            ReadingCatalog.Load(dataRoot, Path.Combine(dataRoot, "vehicles", DemoVehicleFolder))),
         _ => throw new InvalidOperationException($"Unknown adapter type {s.Kind}."),
     };
 }

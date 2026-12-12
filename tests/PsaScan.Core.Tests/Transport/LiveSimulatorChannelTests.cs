@@ -194,4 +194,94 @@ public class LiveSimulatorChannelTests
         var act = () => ch.SendAsync(0x752, 0x652, new byte[] { 0x19, 0x02, 0x08 }, T, default);
         await act.Should().ThrowAsync<NoResponseException>();
     }
+
+    /// <summary>Every preset reading: (plausible min, max, moves visibly within 10 s).</summary>
+    public static TheoryData<string, double, double, bool> PresetReadings => new()
+    {
+        { "obd.010C", 780, 3000, true },          // rpm
+        { "obd.0105", -40, 95, false },           // coolant °C (warms up slowly)
+        { "obd.010B", 95, 230, true },            // boost / MAP kPa
+        { "obd.0110", 5, 50, true },              // air flow g/s
+        { "obd.0104", 15, 75, true },             // load %
+        { "obd.0142", 13.5, 14.6, true },         // battery V
+        { "obd.0123", 25000, 120000, true },      // rail kPa
+        { E + "lidCB.TOTAL_WEIGHT_SOOT_PARTICLE_FILTER", 5, 30, false },
+        { E + "lidCB.DIFFERENCE_PRESSURE_BETWEEN_PARTICULATE_EMISSION", 5, 40, true },
+        { E + "lidCB.DISTANCE_TRAVELLED_SINCE_LAST_REGENERATION", 0, 400, false },
+        { E + "lidCB.STATUS_REGENERATION", 0, 1, false },
+        { E + "lidCA.LOW_ADDITIVE_LEVEL_REACHED", 0, 1, false },
+        { E + "lidD1.QUANTITY_ADDITIVE", 100, 150, false },
+        { E + "lidC9.CORRECTION_INJECTOR_FLOW_RATE_CYLINDER_1", -0.6, 0.6, true },
+        { E + "lidC9.CORRECTION_INJECTOR_FLOW_RATE_CYLINDER_2", 1.0, 2.0, true },
+        { E + "lidC9.CORRECTION_INJECTOR_FLOW_RATE_CYLINDER_3", -0.6, 0.6, true },
+        { E + "lidC9.CORRECTION_INJECTOR_FLOW_RATE_CYLINDER_4", -0.6, 0.6, true },
+    };
+
+    private const string E = "engine.EDC17C10_BR2.";
+
+    private static async Task<DecodedValue> Read(LiveSimulatorChannel ch, ReadingDefinition d)
+    {
+        var (req, skip) = d.Service switch
+        {
+            ReadingService.Obd01 => (new byte[] { 0x01, (byte)d.Identifier }, 2),
+            ReadingService.Kwp21 => (new byte[] { 0x21, (byte)d.Identifier }, 2),
+            _ => (new byte[] { 0x22, (byte)(d.Identifier >> 8), (byte)d.Identifier }, 3),
+        };
+        var r = await ch.SendAsync(d.Service == ReadingService.Obd01 ? (ushort)0x7E0 : (ushort)0x752, 0x652, req, T, CancellationToken.None);
+        return ReadingDecoder.Decode(d, r.AsSpan(skip));
+    }
+
+    [Theory]
+    [MemberData(nameof(PresetReadings))]
+    public async Task Preset_readings_are_plausible_and_the_moving_ones_move(string id, double min, double max, bool moves)
+    {
+        var (ch, clock) = await Open();
+        var def = Cat.Find(id)!;
+        def.Should().NotBeNull();
+        var start = clock.Now;
+        var seen = new List<double>();
+        for (var ms = 0; ms <= 10_000; ms += 500)
+        {
+            clock.Now = start.AddMilliseconds(ms);
+            var v = await Read(ch, def);
+            v.Status.Should().Be(ValueStatus.Ok, id);
+            v.Number!.Value.Should().BeInRange(min, max, $"{id} at {ms} ms");
+            seen.Add(v.Number.Value);
+        }
+        // and still plausible half an hour in
+        clock.Now = start.AddMinutes(30);
+        (await Read(ch, def)).Number!.Value.Should().BeInRange(min, max, id + " after 30 min");
+        if (moves) seen.Distinct().Count().Should().BeGreaterThan(2, id + " should move within 10 s");
+    }
+
+    [Fact]
+    public async Task Regeneration_is_mostly_inactive_with_an_occasional_active_period()
+    {
+        var (ch, clock) = await Open();
+        var def = Cat.Find(E + "lidCB.STATUS_REGENERATION")!;
+        var start = clock.Now;
+        var active = 0;
+        for (var s = 0; s < 600; s += 5)
+        {
+            clock.Now = start.AddSeconds(s);
+            if ((await Read(ch, def)).Number == 1) active++;
+        }
+        active.Should().BeGreaterThan(0).And.BeLessThan(40);
+    }
+
+    [Fact]
+    public async Task Live_requests_wait_the_configured_latency_and_can_be_cancelled()
+    {
+        var ch = new LiveSimulatorChannel(new SimulatorChannel(new TrafficLog()), Cat, latency: TimeSpan.FromMilliseconds(40));
+        await ch.OpenAsync(CancellationToken.None);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < 5; i++) await Obd(ch, 0x0C);
+        sw.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(190));
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(5));
+        var slow = new LiveSimulatorChannel(new SimulatorChannel(new TrafficLog()), Cat, latency: TimeSpan.FromSeconds(30));
+        await slow.OpenAsync(CancellationToken.None);
+        var act = () => slow.SendAsync(0x7E0, 0x7E8, new byte[] { 0x01, 0x0C }, T, cts.Token);
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
 }

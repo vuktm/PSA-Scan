@@ -18,6 +18,9 @@ public static class CompositionRoot
 
     public const string DefaultWiFiHost = "192.168.0.10";
 
+    /// <summary>How long the demo takes per live-data answer: about a real ELM327's pace (20-40 readings/s).</summary>
+    public static readonly TimeSpan DemoLatency = TimeSpan.FromMilliseconds(50);
+
     /// <summary>The per-user folder for settings and recordings: <c>%APPDATA%\PSA Scan</c> (or the OS equivalent).</summary>
     public static string DefaultUserFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PSA Scan");
@@ -81,7 +84,7 @@ public static class CompositionRoot
         AdapterKind.Simulator => new LiveSimulatorChannel(
             new SimulatorChannel(TrafficLog.FromJson(
                 File.ReadAllText(Path.Combine(dataRoot, "recordings", "b78-demo.json")))),
-            readings),
+            readings, latency: DemoLatency),
         _ => throw new InvalidOperationException($"Unknown adapter type {s.Kind}."),
     };
 }

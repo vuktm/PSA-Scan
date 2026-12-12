@@ -110,19 +110,28 @@ public sealed class LiveGraph : UserControl
         }, DispatcherPriority.Background);
     }
 
-    private static string Shorten(string text) => text.Length <= 40 ? text : text[..38] + "…";
+    private static string Shorten(string text) => text.Length <= 30 ? text : text[..28] + "…";
 
     private Color ThemeColor(string key, string fallback) =>
         this.TryFindResource(key, ActualThemeVariant, out var r) && r is ISolidColorBrush b
             ? new Color(b.Color.R, b.Color.G, b.Color.B, b.Color.A)
             : Color.FromHex(fallback);
 
+    /// <summary>Axes added for the 3rd and 4th line; removed again before each redraw.</summary>
+    private readonly List<IYAxis> _extraAxes = new();
+
+    /// <summary>
+    /// Redraws on the one plot this control owns: plottables are cleared and the extra Y axes removed, so nothing is
+    /// created and thrown away per redraw (AvaPlot.Reset would make and dispose a whole Plot each time).
+    /// </summary>
     private void Redraw()
     {
         var text = ThemeColor("TextSecondaryBrush", "#808080");
         var grid = ThemeColor("CardStrokeBrush", "#20808080");
-        _plot.Reset();
         var plot = _plot.Plot;
+        plot.Clear();
+        foreach (var extra in _extraAxes) plot.Axes.Remove(extra);
+        _extraAxes.Clear();
         // Opaque: ScottPlot draws over its last frame, so a see-through background would leave ghosts of old lines.
         var background = ThemeColor(BackgroundKey, "#FFFFFF");
         plot.FigureBackground.Color = background;
@@ -131,6 +140,7 @@ public sealed class LiveGraph : UserControl
         plot.Grid.MajorLineColor = grid.WithAlpha(Math.Max(grid.A, (byte)40));
         plot.Axes.Bottom.Label.Text = Replay is null ? "seconds (last 60 s)" : "seconds from start";
         plot.Axes.Bottom.Label.FontSize = 12;
+        foreach (var side in new IYAxis[] { plot.Axes.Left, plot.Axes.Right }) side.Label.Text = "";
 
         var rows = _watched.ToList();
         var newest = rows.SelectMany(r => r.History.Points).Select(p => p.Time).DefaultIfEmpty().Max();
@@ -147,6 +157,7 @@ public sealed class LiveGraph : UserControl
                 2 => plot.Axes.AddLeftAxis(),
                 _ => plot.Axes.AddRightAxis(),
             };
+            if (i >= 2) _extraAxes.Add(axis);
             axis.Label.Text = row.Units; // the names are in the legend above the plot
             axis.Label.ForeColor = colour;
             axis.Label.FontSize = 12;
@@ -169,8 +180,8 @@ public sealed class LiveGraph : UserControl
         }
         if (Replay is { } replay) plot.Axes.SetLimitsX(0, Math.Max(1, replay.Duration.TotalSeconds));
         else plot.Axes.SetLimitsX(-ReadingHistory.LiveWindow.TotalSeconds, 0);
-        if (rows.Count == 0) plot.Axes.Left.Label.Text = "";
 
+        plot.Legend.IsVisible = false;
         if (rows.Count > 0)
         {
             plot.ShowLegend(Alignment.UpperLeft);

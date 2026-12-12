@@ -6,6 +6,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Logging;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PsaScan.App.Views;
@@ -408,6 +409,75 @@ public sealed class LiveDataPageTests : IDisposable
         Directory.GetFiles(Path.Combine(_user, "recordings")).Select(Path.GetFileName).Should().Equal("Hill climb.psalive");
         await live.StopCommand.ExecuteAsync(null);
         await Until(() => !live.IsRunning, "stopped");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Graph_reuses_one_plot_and_does_not_pile_up_axes()
+    {
+        var shell = Shell();
+        var window = ShowWindow(shell, LivePage);
+        var live = shell.LiveData;
+        await live.ApplyPresetCommand.ExecuteAsync("Basics");
+        var graph = Find<LiveGraph>(window, "Graph");
+        var plot = graph.Plot;
+        for (var round = 0; round < 3; round++)
+        {
+            foreach (var r in live.Rows.Take(4)) live.ToggleGraphCommand.Execute(r);
+            Dispatcher.UIThread.RunJobs();
+            graph.DrawnSeries.Should().HaveCount(4);
+            plot.Axes.GetYAxes().Count().Should().Be(4, "two left and two right, however often it redraws");
+            foreach (var r in live.Rows.Take(4)) live.ToggleGraphCommand.Execute(r);
+            Dispatcher.UIThread.RunJobs();
+            graph.DrawnSeries.Should().BeEmpty();
+            plot.Axes.GetYAxes().Count().Should().Be(2);
+        }
+        graph.Plot.Should().BeSameAs(plot, "one plot is kept; nothing is created and disposed per redraw");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Demo_reads_at_a_realistic_rate()
+    {
+        var shell = Shell();
+        var window = ShowWindow(shell, LivePage);
+        await ConnectSimulatorAsync(shell);
+        var live = shell.LiveData;
+        await live.ApplyPresetCommand.ExecuteAsync("Basics");
+        await live.StartCommand.ExecuteAsync(null);
+        await Until(() => live.ReadingsPerSecond > 0, "the demo answers", 15000);
+        await Task.Delay(1500);
+        Dispatcher.UIThread.RunJobs();
+        live.ReadingsPerSecond.Should().BeInRange(5, 60, "like a real ELM327, not as fast as the CPU can go");
+        await live.StopCommand.ExecuteAsync(null);
+        await Until(() => !live.IsRunning, "stopped");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Reading_names_are_not_cut_off_and_have_a_tooltip()
+    {
+        var shell = Shell();
+        var window = ShowWindow(shell, LivePage);
+        window.Width = 1180;
+        window.Height = 740;
+        var live = shell.LiveData;
+        live.ChooseModelCommand.Execute(Edc);
+        await live.ApplyPresetCommand.ExecuteAsync("DPF");
+        Dispatcher.UIThread.RunJobs();
+
+        var names = window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Name == "ReadingName").ToList();
+        names.Should().HaveCount(live.Rows.Count);
+        foreach (var n in names)
+        {
+            ToolTip.GetTip(n).Should().Be(n.Text, "the full name is in the tooltip");
+            // Headless text measurement is not real font metrics, so check the settings rather than line counts:
+            // the name wraps as far as it needs and is never trimmed (the screenshots show typical names on 1-2 lines).
+            n.TextWrapping.Should().Be(TextWrapping.Wrap);
+            n.TextTrimming.Should().Be(TextTrimming.None);
+            n.MaxLines.Should().Be(0);
+            n.TextLayout.TextLines.Should().OnlyContain(l => !l.HasCollapsed, $"\"{n.Text}\" is cut off");
+        }
         window.Close();
     }
 }

@@ -5,7 +5,9 @@ namespace PsaScan.Core.Transport.Simulator;
 /// <summary>
 /// Demo mode for live data: answers OBD <c>01 xx</c>, KWP <c>21 xx</c> and UDS <c>22 hh ll</c> requests with
 /// smoothly moving values (a pure function of elapsed time), and passes everything else to the inner channel.
-/// Only the EDC17C10_BR2 engine and BSI2010 records are simulated.
+/// Only the EDC17C10_BR2 engine and BSI2010 records are simulated. Every Basics / DPF / Injectors preset reading
+/// moves or drifts within a plausible range; <c>latency</c> makes each live-data answer take as long as a real
+/// adapter's (the app uses 50 ms, 20-40 readings/s; tests default to none).
 /// </summary>
 public sealed class LiveSimulatorChannel : IDiagnosticChannel
 {
@@ -16,15 +18,17 @@ public sealed class LiveSimulatorChannel : IDiagnosticChannel
     private readonly IDiagnosticChannel _inner;
     private readonly TimeProvider _clock;
     private readonly DateTimeOffset _start;
+    private readonly TimeSpan _latency;
     private readonly Dictionary<byte, ReadingDefinition> _obd = new();
     private readonly Dictionary<(ReadingService, ushort), List<ReadingDefinition>> _records = new();
     private readonly Dictionary<(ReadingService, ushort), List<IdentificationRecord>> _identification = new();
 
-    public LiveSimulatorChannel(IDiagnosticChannel inner, ReadingCatalog catalog, TimeProvider? clock = null)
+    public LiveSimulatorChannel(IDiagnosticChannel inner, ReadingCatalog catalog, TimeProvider? clock = null, TimeSpan? latency = null)
     {
         _inner = inner;
         _clock = clock ?? TimeProvider.System;
         _start = _clock.GetUtcNow();
+        _latency = latency ?? TimeSpan.Zero;
 
         foreach (var r in catalog.Standard)
             if (r.Service == ReadingService.Obd01) _obd[(byte)r.Identifier] = r;
@@ -58,6 +62,9 @@ public sealed class LiveSimulatorChannel : IDiagnosticChannel
         ct.ThrowIfCancellationRequested();
         var t = (_clock.GetUtcNow() - _start).TotalSeconds;
 
+        if (request.Length >= 1 && _latency > TimeSpan.Zero && IsLiveRequest(request))
+            await Task.Delay(_latency, _clock, ct);
+
         if (request.Length >= 1)
         {
             if (requestId == ObdRequestId && request[0] == 0x01 && request.Length == 2)
@@ -79,6 +86,9 @@ public sealed class LiveSimulatorChannel : IDiagnosticChannel
         }
         return await _inner.SendAsync(requestId, responseId, request, timeout, ct);
     }
+
+    private static bool IsLiveRequest(byte[] r) =>
+        (r[0] is 0x01 or 0x21 && r.Length == 2) || (r[0] == 0x22 && r.Length == 3);
 
     private static bool IsSessionOrTesterPresent(byte[] r) =>
         (r[0] == 0x10 && r.Length == 2 && r[1] is 0xC0 or 0x03) || (r[0] == 0x3E && r.Length is 1 or 2);
@@ -154,22 +164,46 @@ public sealed class LiveSimulatorChannel : IDiagnosticChannel
 
     private static bool IsMoving(ReadingDefinition r) => MovingValue(r, 0) is not null;
 
-    /// <summary>The engineering value for readings that move, or null for static ones.</summary>
+    /// <summary>The engineering value for readings that move or drift, or null for static ones.</summary>
     private static double? MovingValue(ReadingDefinition r, double t)
     {
         if (r.Params.Count == 0) return null;
         var name = r.Params[0].Name;
-        if (r.Id == "obd.010C" || name == "ENGINE_SPEED") return Rpm(t);
-        if (r.Id == "obd.0123") return RailBar(t) * 100.0;          // kPa
-        if (r.Id == "obd.0105" || name is "ENGINE_COOLANT_TEMPERATURE" or "COOLANT_TEMPERATURE") return Coolant(t);
-        if (name == "TOTAL_WEIGHT_SOOT_PARTICLE_FILTER") return Soot(t);
-        return null;
+        switch (r.Id)
+        {
+            case "obd.010C": return Rpm(t);
+            case "obd.0123": return RailBar(t) * 100.0;                       // kPa
+            case "obd.0105": return Coolant(t);
+            case "obd.0104": return 20 + 50 * Drive(t);                       // engine load, %
+            case "obd.010B": return 100 + 120 * Drive(t);                     // intake pressure, kPa (boost)
+            case "obd.0110": return 8 + 40 * Drive(t);                        // air flow, g/s
+            case "obd.0142": return 14.1 + 0.15 * Math.Sin(2 * Math.PI * t / 7); // battery, V
+        }
+        return name switch
+        {
+            "ENGINE_SPEED" => Rpm(t),
+            "ENGINE_COOLANT_TEMPERATURE" or "COOLANT_TEMPERATURE" => Coolant(t),
+            "TOTAL_WEIGHT_SOOT_PARTICLE_FILTER" => Soot(t),
+            "DIFFERENCE_PRESSURE_BETWEEN_PARTICULATE_EMISSION" => 5 + 35 * Drive(t),      // mbar, follows the revs
+            "DISTANCE_TRAVELLED_SINCE_LAST_REGENERATION" => (180 + 0.03 * t) % 400,      // km, ~100 km/h
+            "STATUS_REGENERATION" => t % 300 >= 270 ? 1 : 0,                             // 30 s active every 5 min
+            "LOW_ADDITIVE_LEVEL_REACHED" => 0,
+            "QUANTITY_ADDITIVE" => 120 + 0.001 * t,                                       // g, slowly rising
+            "CORRECTION_INJECTOR_FLOW_RATE_CYLINDER_1" => Injector(t, 0.0, 0),
+            "CORRECTION_INJECTOR_FLOW_RATE_CYLINDER_2" => Injector(t, 1.5, 1),           // the one to look at
+            "CORRECTION_INJECTOR_FLOW_RATE_CYLINDER_3" => Injector(t, -0.2, 2),
+            "CORRECTION_INJECTOR_FLOW_RATE_CYLINDER_4" => Injector(t, 0.2, 3),
+            _ => null,
+        };
     }
 
     private static double Rpm(double t) => 1890 - 1110 * Math.Cos(2 * Math.PI * t / 20);          // 780..3000
+    private static double Drive(double t) => (Rpm(t) - 780) / 2220;                               // 0..1 with the revs
     private static double RailBar(double t) => 725 - 475 * Math.Cos(2 * Math.PI * t / 20);        // 250..1200
     private static double Coolant(double t) => 20 + 70 * (1 - Math.Exp(-t / 120));               // warms up to 90
-    private static double Soot(double t) => 10 + 0.01 * t;                                        // slowly rising
+    private static double Soot(double t) => 10 + 0.01 * Math.Min(t, 1800);                        // slowly rising, 10..28
+    private static double Injector(double t, double centre, int cylinder) =>                     // mg/stroke, ±0.3
+        centre + 0.3 * Math.Sin(2 * Math.PI * t / 6 + cylinder * 1.3);
 
     private static void Write(ReadingDefinition r, byte[] data, double t)
     {

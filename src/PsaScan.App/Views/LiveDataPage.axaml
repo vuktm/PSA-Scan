@@ -182,15 +182,15 @@
         </Border>
 
         <!-- ===== Table | graph ===== -->
-        <Grid ColumnDefinitions="*,8,*" Margin="0,4,0,0">
+        <Grid ColumnDefinitions="3*,8,2*" Margin="0,4,0,0">
             <DockPanel Grid.Column="0">
-                <Grid DockPanel.Dock="Top" ColumnDefinitions="42,*,22,110,58,58,100" Margin="8,0,8,4">
+                <Grid DockPanel.Dock="Top" ColumnDefinitions="36,*,20,100,52,52,86" Margin="8,0,8,4">
                     <TextBlock Grid.Column="0" Text="Graph" Classes="columnHeader" FontSize="10" />
                     <TextBlock Grid.Column="1" Text="Reading" Classes="columnHeader" />
                     <TextBlock Grid.Column="3" Text="Value" Classes="columnHeader" HorizontalAlignment="Right" />
                     <TextBlock Grid.Column="4" Text="Min" Classes="columnHeader" HorizontalAlignment="Right" />
                     <TextBlock Grid.Column="5" Text="Max" Classes="columnHeader" HorizontalAlignment="Right" />
-                    <TextBlock Grid.Column="6" Text="Module" Classes="columnHeader" Margin="12,0,0,0" />
+                    <TextBlock Grid.Column="6" Text="Module" Classes="columnHeader" Margin="10,0,0,0" />
                 </Grid>
                 <Grid>
                     <TextBlock x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -209,12 +209,12 @@
                                             <MenuItem Header="Remove" Click="OnRemoveRow" />
                                         </ContextMenu>
                                     </Border.ContextMenu>
-                                    <Grid ColumnDefinitions="42,*,22,110,58,58,100">
+                                    <Grid ColumnDefinitions="36,*,20,100,52,52,86">
                                         <CheckBox x:Name="GraphTick" Grid.Column="0" MinWidth="0" Padding="0" VerticalAlignment="Center"
                                                   ToolTip.Tip="Show on the graph (up to 4)"
                                                   IsChecked="{Binding IsGraphed, Mode=OneWay}" Click="OnGraphTick" />
-                                        <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Name}" ToolTip.Tip="{Binding Name}"
-                                                   TextWrapping="Wrap" MaxLines="2" Margin="0,0,4,0" />
+                                        <TextBlock x:Name="ReadingName" Grid.Column="1" Classes="cell" Text="{Binding Name}" ToolTip.Tip="{Binding Name}"
+                                                   TextWrapping="Wrap" TextTrimming="None" Margin="0,0,6,0" />
                                         <TextBlock x:Name="UnverifiedMark" Grid.Column="2" Classes="unverified" IsVisible="{Binding IsUnverified}" />
                                         <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4">
                                             <TextBlock x:Name="ValueText" Classes="cell number value" FontWeight="SemiBold"
@@ -227,7 +227,8 @@
                                                    Text="{Binding Min, Converter={x:Static conv:LiveConverters.Number}}" />
                                         <TextBlock Grid.Column="5" Classes="cell number quiet"
                                                    Text="{Binding Max, Converter={x:Static conv:LiveConverters.Number}}" />
-                                        <TextBlock Grid.Column="6" Classes="cell quiet" Margin="12,0,0,0" Text="{Binding ModuleName}" />
+                                        <TextBlock Grid.Column="6" Classes="cell quiet" Margin="10,0,0,0" Text="{Binding ModuleName}"
+                                                   TextWrapping="Wrap" MaxLines="2" ToolTip.Tip="{Binding ModuleName}" />
                                     </Grid>
                                 </Border>
                             </DataTemplate>

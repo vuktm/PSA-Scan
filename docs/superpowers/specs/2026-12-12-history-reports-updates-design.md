@@ -123,6 +123,23 @@ Alan wants PSA Scan to behave like a finished workshop tool:
   - **fallback** when none of these works (e.g. the new Outlook, which has no MAPI, or webmail only):
     save the PDF, open its folder, open a `mailto:` with the subject, and tell Alan to attach the file.
 
+### 6.3a Emailing and saving live recordings (Alan's decision)
+
+- From the Live data page (replay) and from an opened history recording: **Email recording** and
+  **Save recording as…**. Alan chose to send **all three** together:
+  1. a **PDF summary**: car, VIN, date, adapter, duration, the readings recorded with units, min / max /
+     average for each, the ⚑ markers with times and notes, ⚠ marks for unverified readings, and **graphs**
+     (one per reading, up to 4 readings per graph, markers drawn as vertical lines; drawn as vector
+     paths in the PDF);
+  2. the **CSV** export (same as Live data's Export CSV);
+  3. the **`.psalive`** recording itself, so someone with PSA Scan can replay it exactly.
+- Email uses the same launchers as 6.3 with **three attachments** (MAPI, `xdg-email --attach` repeated,
+  Apple Mail with all three files), and the same fallback: save the three files to one folder, open it,
+  and open a `mailto:` with the subject "PSA Scan live recording – <vehicle> – <date>".
+- Save writes the three files to a folder the user picks.
+- Large recordings: if the three files together exceed 20 MB, say so before emailing (many mail
+  servers reject bigger attachments) and offer Save instead. *(My call.)*
+
 ### 6.4 Updates
 
 - **When:** on start (at most once every 24 h), and **Check now** in Settings. Settings toggle
@@ -175,7 +192,7 @@ Alan wants PSA Scan to behave like a finished workshop tool:
 
 ## 8. Decided by Alan / my calls / left to the builder
 
-**Alan:** history = fault scans + live recordings, service/coding later in their own section; delete
+**Alan:** email/save a live recording as PDF summary with graphs + CSV + .psalive; history = fault scans + live recordings, service/coding later in their own section; delete
 one by one; email by opening the mail app with PDF attached, plus Save PDF; print via in-app preview;
 check-then-one-click updates; own updater; built after Live data Plan 1.
 

@@ -233,6 +233,23 @@ For Alan's ELM327 sitting on an OBD splitter cable alongside his Launch tool.
   the usual init) before any request is allowed.
 - Multi-frame (ISO-TP) replies are reassembled in the capture view; raw frames are kept regardless.
 
+**Listening adapters (Alan's decision: ELM327, vLinker and CANable):**
+- **ELM327 clone:** `ATMA` monitor as above; clones may drop frames (counted, auto-restart).
+- **vLinker FS (STN chip):** detected at connect with `STI` / `STDI`. When an STN chip is found, use
+  its own monitor and filter commands (`STMA`, `STFAP`/`STFCP` pass filters for 0x600–0x7FF) and its
+  larger buffer instead of `ATMA`. Everything else (faults, live data) already works unchanged through
+  the ELM command set; the STN detection is also logged so reports show the adapter type.
+- **CANable 2.0 (slcan firmware):** new listen-only transport, `SlcanListener`, over the same serial
+  port code as the ELM327 (works on Windows, Linux and macOS). Opens with bitrate `S6` (500 kbit/s)
+  and **`L` (listen-only)**, so the CANable never acknowledges or sends a frame; parses `t`/`T` frame
+  lines with timestamps on (`Z1`); closes with `C`. If the device does not answer as slcan (e.g. it
+  has candleLight firmware), the app says so and links to how to switch firmware.
+  **CANable is listen-only in this build.** Using it for faults and live data needs our own ISO-TP
+  layer and comes with the SocketCAN / own-adapter roadmap item.
+- Connection screen: adapter type choice **ELM327 / vLinker (auto-detected)** or **CANable (listen
+  only)**; when CANable is chosen, Faults and Live data say "listen-only adapter" and only Listen
+  is available.
+
 ## 7. Testing
 
 - Converter: run against a small fixture copy of PSA-RE files in `tools/tests/`; checks filtering,
@@ -244,6 +261,8 @@ For Alan's ELM327 sitting on an OBD splitter cable alongside his Launch tool.
 - Recording: write → replay round trip; truncated file still replays; CSV columns and markers.
 - App: headless tests for the page bindings (existing BindingErrorSink guard), Add-readings dialog,
   preset loading, replay slider.
+- `SlcanListener` with a fake serial stream: open sequence `S6`/`Z1`/`L`/`O`, frame parsing (11-bit,
+  timestamps, bad lines), close `C`, non-slcan device detection; STN detection and STN monitor commands.
 - Listen mode with a fake ELM stream: monitor output parsing, ISO-TP reassembly, BUFFER FULL restart,
   and a test that no request is sent while listening.
 - Real car: Alan's read-only drive with the ELM327, DPF + Injectors presets, compared with his Launch tool.
@@ -252,7 +271,8 @@ For Alan's ELM327 sitting on an OBD splitter cable alongside his Launch tool.
 
 **Alan decided:** all four reading kinds; use is diagnosing; standard + public list marked
 unverified; bundle PSA-RE data in our repo; fuel rail pressure must be live, via the standard PID
-and a listen mode for capturing the Launch tool's requests.
+and a listen mode for capturing the Launch tool's requests; listening works with ELM327 clones,
+vLinker FS (STN) and CANable 2.0 (listen-only).
 
 **My calls (Alan can change):** import `live` + `other` records; main layout only where PSA-RE gives
 alternatives; skip multiplexed records;

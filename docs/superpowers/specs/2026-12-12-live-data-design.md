@@ -271,6 +271,35 @@ For Alan's ELM327 sitting on an OBD splitter cable alongside his Launch tool.
 - Connection screen: adapter type **ELM327 / vLinker (auto-detected)** or **CANable**. Using the
   CANable for scanning while another tool is also connected is warned against; listening is always fine.
 
+### 6.7 Additions chosen by Alan (2026-12-12)
+
+**Fault snapshots (freeze frame).** On EDC17C10_BR2 the engine stores, per fault, a snapshot record
+(KWP LID 0x87, 44 bytes): fault code (bytes 1–2), coolant, RPM, **rail pressure**, boost, vehicle speed,
+inlet air temperature, atmospheric pressure, battery voltage, **mileage when the fault appeared**, and
+further values whose meaning depends on the fault (PSA-RE marks these as multiplexed by the fault code).
+- Converter: import LID 0x87 into a separate `snapshots` list in the model file: the selector param
+  and every param that does not depend on the fault code (no `mux` key); fault-dependent params are
+  left out this build. `verified: false`.
+- Request (read-only; PSA-RE documents KWP `21 LID [OPTION...]`): first `21 87 <code hi> <code lo>`;
+  if refused, `21 87`, accepted only when the returned code matches the fault. Otherwise "No snapshot
+  stored". **Unverified** — Alan's listen-mode capture of the Launch tool's freeze-frame screen is the
+  check. The allowed-request guard gains exactly one form: `21 87 hh ll` (4 bytes, LID 0x87 only).
+- Faults page: an engine fault row gets **Show snapshot**; the values appear under the fault with ⚠.
+  Read on demand only (never during a scan). Snapshots that were read go into the saved report and,
+  once History exists, into the history entry.
+
+**Injector balance view.** When the Live data table holds the injector flow-rate corrections for
+cylinders 1–4 (the Injectors preset), a panel beside the graph shows four bars centred on zero with
+their values, live and in replay; the bar furthest from zero is highlighted. No "good/bad" limits are
+shown (we have no verified limits for this engine). Mapping of the four reading ids per engine model
+lives in `live-presets.json` (`"injectorBalance"`).
+
+**Before/after comparison.** In replay, **Compare with…** opens a second recording:
+- graph overlays readings present in both (matched by reading id); the second recording is drawn dashed;
+- alignment: by time from each recording's start (default), or at a chosen ⚑ marker in each;
+- table adds columns A, B and B−A for min / max / average;
+- readings in only one recording are listed for that one only; Close comparison returns to normal replay.
+
 ## 7. Testing
 
 - Converter: run against a small fixture copy of PSA-RE files in `tools/tests/`; checks filtering,

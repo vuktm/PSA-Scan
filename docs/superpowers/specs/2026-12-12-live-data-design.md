@@ -238,8 +238,9 @@ For Alan's ELM327 sitting on an OBD splitter cable alongside his Launch tool.
 - **ELM327 clone:** `ATMA` monitor as above; clones may drop frames (counted, auto-restart).
 - **vLinker FS (STN chip):** detected at connect with `STI` / `STDI`. When an STN chip is found, use
   its own monitor and filter commands (`STMA`, `STFAP`/`STFCP` pass filters for 0x600–0x7FF) and its
-  larger buffer instead of `ATMA`. Everything else (faults, live data) already works unchanged through
-  the ELM command set; the STN detection is also logged so reports show the adapter type.
+  larger buffer instead of `ATMA`. **The vLinker does everything (Alan's requirement):** faults,
+  live data, VIN read, reliability test and listening all work through the existing ELM327 channel,
+  which the STN chip understands; the STN detection is also logged so reports show the adapter type.
 - **CANable 2.0 (slcan firmware):** new listen-only transport, `SlcanListener`, over the same serial
   port code as the ELM327 (works on Windows, Linux and macOS). Opens with bitrate `S6` (500 kbit/s)
   and **`L` (listen-only)**, so the CANable never acknowledges or sends a frame; parses `t`/`T` frame

@@ -86,6 +86,8 @@ public sealed partial class LiveDataViewModel : ObservableObject
     [ObservableProperty] private bool isRunning;
     /// <summary>The poller is actually running (not just starting up): recording is possible only then.</summary>
     [ObservableProperty] private bool isPolling;
+    /// <summary>A recording is being ended (name box, closing, renaming): Record is off until that is done.</summary>
+    [ObservableProperty] private bool isEndingRecording;
     [ObservableProperty] private bool isRecording;
     [ObservableProperty] private TimeSpan recordingElapsed;
     [ObservableProperty] private double readingsPerSecond;
@@ -102,6 +104,8 @@ public sealed partial class LiveDataViewModel : ObservableObject
     }
 
     partial void OnIsPollingChanged(bool value) => ToggleRecordCommand.NotifyCanExecuteChanged();
+
+    partial void OnIsEndingRecordingChanged(bool value) => ToggleRecordCommand.NotifyCanExecuteChanged();
 
     partial void OnIsRecordingChanged(bool value)
     {

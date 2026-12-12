@@ -730,6 +730,76 @@ public class LiveDataViewModelTests
     }
 
     [Fact]
+    public async Task Record_disabled_while_name_box_open()
+    {
+        var clock = new ManualClock();
+        using var rig = LiveRig(clock);
+        var box = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.NameBoxGate = box.Task;
+        await ConnectAsync(rig);
+        var vm = rig.LiveData;
+        await vm.ApplyPresetCommand.ExecuteAsync("Basics");
+        await vm.StartCommand.ExecuteAsync(null);
+        await vm.ToggleRecordCommand.ExecuteAsync(null);
+        await Task.Delay(100);
+
+        var stopping = vm.ToggleRecordCommand.ExecuteAsync(null);
+        await Eventually(() => rig.NameSuggestions.Count == 1, "the name box is open");
+        vm.IsRecording.Should().BeFalse();
+        vm.ToggleRecordCommand.CanExecute(null).Should().BeFalse("the recording is still being ended");
+
+        box.SetResult();
+        await stopping;
+        vm.ToggleRecordCommand.CanExecute(null).Should().BeTrue();
+        await vm.StopCommand.ExecuteAsync(null);
+    }
+
+    [Fact]
+    public async Task Second_record_during_name_box_is_refused()
+    {
+        var clock = new ManualClock();
+        using var rig = LiveRig(clock);
+        var box = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.NameBoxGate = box.Task;
+        await ConnectAsync(rig);
+        var vm = rig.LiveData;
+        await vm.ApplyPresetCommand.ExecuteAsync("Basics");
+        await vm.StartCommand.ExecuteAsync(null);
+        await vm.ToggleRecordCommand.ExecuteAsync(null);
+        await Task.Delay(100);
+
+        // polling stops while the name box is open (the other re-entry route)
+        var stopping = vm.StopCommand.ExecuteAsync(null);
+        await Eventually(() => rig.NameSuggestions.Count == 1, "the name box is open");
+        vm.ToggleRecordCommand.CanExecute(null).Should().BeFalse("the poller is gone");
+        await vm.ToggleRecordCommand.ExecuteAsync(null); // a click that slips through must not start a writer
+        vm.IsRecording.Should().BeFalse();
+
+        box.SetResult();
+        await stopping;
+        Files(rig.RecordingsFolder).Should().Equal(new[] { "C4 Picasso – Basics.psalive" }, "no second file was started");
+        vm.IsRecording.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Fault_path_asks_name_via_dispatch()
+    {
+        var clock = new ManualClock();
+        using var rig = LiveRig(clock, openRecordingFile: _ => new DiskFullStream());
+        var vm = rig.LiveData;
+        await ConnectAsync(rig);
+        await vm.ApplyPresetCommand.ExecuteAsync("Basics");
+        await vm.StartCommand.ExecuteAsync(null);
+        await vm.ToggleRecordCommand.ExecuteAsync(null);
+
+        clock.Advance(TimeSpan.FromSeconds(2));
+
+        await Eventually(() => rig.NameSuggestions.Count == 1 && !vm.IsRecording, "the fault ends the recording and asks");
+        rig.NameAskedInDispatch.Should().Equal(true);
+        await vm.StopCommand.ExecuteAsync(null);
+    }
+
+    [Fact]
     public async Task Crash_before_stop_leaves_timestamp_file_replayable()
     {
         var clock = new ManualClock();

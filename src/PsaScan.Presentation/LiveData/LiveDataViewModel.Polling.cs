@@ -126,8 +126,8 @@ public sealed partial class LiveDataViewModel
 
         await poller.DisposeAsync();
         ApplyPending(_buffer); // the last values, e.g. the poller's final "no answer" cycle
+        IsPolling = false; // before the name box can hold us up: no new recording on a poller that is gone
         await StopRecordingAsync(announce: false);
-        IsPolling = false;
         _poller = null;
         _cts = null;
         _scope = null;

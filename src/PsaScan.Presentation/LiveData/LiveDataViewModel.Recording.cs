@@ -9,9 +9,12 @@ public sealed partial class LiveDataViewModel
 {
     // ---- recording ----------------------------------------------------------------------------------------
 
-    [RelayCommand(CanExecute = nameof(IsPolling))]
+    private bool CanToggleRecord() => IsPolling && !IsEndingRecording;
+
+    [RelayCommand(CanExecute = nameof(CanToggleRecord))]
     private async Task ToggleRecordAsync()
     {
+        if (!CanToggleRecord()) return; // ExecuteAsync does not check CanExecute
         if (IsRecording)
         {
             await StopRecordingAsync(announce: true);
@@ -69,13 +72,19 @@ public sealed partial class LiveDataViewModel
         var writer = Interlocked.Exchange(ref _writer, null); // no more samples from here on
         IsRecording = false;
         if (writer is null) return;
-        var path = _lastRecordingPath;
+        IsEndingRecording = true; // Record stays off until the name box, closing and renaming are done
+        try { await EndRecordingAsync(writer, _lastRecordingPath, announce); }
+        finally { IsEndingRecording = false; }
+    }
+
+    private async Task EndRecordingAsync(LiveRecordingWriter writer, string? path, bool announce)
+    {
         string? status = null;
 
         var name = SuggestName(_polled);
         try
         {
-            var answer = await _askRecordingName(name);
+            var answer = await AskNameOnUiAsync(name);
             if (!string.IsNullOrWhiteSpace(answer)) name = answer.Trim();
         }
         catch (Exception) { /* the box failed: the suggestion will do */ }
@@ -93,7 +102,7 @@ public sealed partial class LiveDataViewModel
             try
             {
                 if (!string.Equals(target, path, StringComparison.Ordinal)) File.Move(path, target);
-                _lastRecordingPath = target;
+                if (ReferenceEquals(_lastRecordingPath, path) || _lastRecordingPath == path) _lastRecordingPath = target;
                 if (announce && status is null) status = $"Recording saved: {Path.GetFileName(target)}";
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -103,6 +112,22 @@ public sealed partial class LiveDataViewModel
         }
         if (status is not null) StatusText = status;
         ExportCsvCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>Runs the name box on the UI thread (the fault and adapter-loss paths start on other threads).</summary>
+    private Task<string?> AskNameOnUiAsync(string suggestion)
+    {
+        var tcs = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            _dispatch(async () =>
+            {
+                try { tcs.TrySetResult(await _askRecordingName(suggestion)); }
+                catch (Exception ex) { tcs.TrySetException(ex); }
+            });
+        }
+        catch (Exception ex) { tcs.TrySetException(ex); }
+        return tcs.Task;
     }
 
     private static string UniquePath(string folder, string stem)

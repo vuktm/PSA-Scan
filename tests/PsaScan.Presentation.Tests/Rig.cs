@@ -119,6 +119,11 @@ public sealed class Rig : IDisposable
     public string? PickedRecording { get; set; }
     /// <summary>Suggestions the live page offered when asking for a recording name.</summary>
     public List<string> NameSuggestions { get; } = new();
+    /// <summary>For each ask: was it made inside the view-model's dispatch (the "UI thread")?</summary>
+    public List<bool> NameAskedInDispatch { get; } = new();
+    /// <summary>When set, the name box waits for this task before answering.</summary>
+    public Task? NameBoxGate { get; set; }
+    [ThreadStatic] private static bool _inDispatch;
     /// <summary>What the name box answers: null = Cancel. Default: accept the suggestion.</summary>
     public Func<string, string?> NameAnswer { get; set; } = s => s;
     /// <summary>Number of times the live view-model dispatched work to the "UI thread".</summary>
@@ -157,8 +162,14 @@ public sealed class Rig : IDisposable
         LiveData = new LiveDataViewModel(Connection, LiveCatalog, Settings,
             LivePresets.Load(Path.Combine(B78Folder, "live-presets.json")), EcuSupplierMap.Load(B78Folder),
             RecordingsFolder, Saver, () => Task.FromResult(PickedRecording),
-            s => { NameSuggestions.Add(s); return Task.FromResult(NameAnswer(s)); },
-            a => { Interlocked.Increment(ref _liveDispatches); a(); },
+            async s =>
+            {
+                NameSuggestions.Add(s);
+                NameAskedInDispatch.Add(_inDispatch);
+                if (NameBoxGate is { } gate) await gate;
+                return NameAnswer(s);
+            },
+            a => { Interlocked.Increment(ref _liveDispatches); _inDispatch = true; try { a(); } finally { _inDispatch = false; } },
             clock, openRecordingFile);
     }
 

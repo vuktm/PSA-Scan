@@ -1,0 +1,38 @@
+lid: 0xC9
+name: 'LID_C9'
+kind: 'live'
+access: 'read'
+length: 6
+params:
+  ENGINE_SPEED:
+    bits: '1.7-2.0'
+    comment:
+      en: 'Engine speed'
+      fr: 'Regime moteur'
+    type: 'uint'
+    factor: 0.125
+    units: 'rpm'
+  CORRECTION_INJECTOR_FLOW_RATE_CYLINDER_1:
+    bits: '3.7-4.0'
+    comment:
+      en: 'Correction of injector flow rate cylinder 1'
+    type: 'sint'
+    factor: 0.1
+    offset: -50
+    units: 'mg/stroke'
+  RESERVED:
+    bits: '5.7-5.0'
+    unused: true
+  STATE:
+    bits: '6.7-6.0'
+    comment:
+      en: 'Glow plug state'
+    type: 'enum'
+    values:
+      0x00:
+        en: 'Off'
+        fr: 'Arret'
+      1:
+        en: 'On'
+      2:
+        unused: true

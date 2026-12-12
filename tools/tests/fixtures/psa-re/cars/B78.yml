@@ -1,0 +1,12 @@
+# Test fixture written for PSA Scan (not PSA-RE data).
+codes:
+  B78: ['test car']
+versions:
+  phase1:
+    architecture: 'AEE2010.full'
+    nodes:
+      HS: ['CMM', 'RBG', 'BSI']
+    ecu_models:
+      CMM: ['TESTECU', 'OTHERECU']
+      RBG: ['AIRBAG1']
+      BSI: ['NOFOLDER']

@@ -1,0 +1,12 @@
+lid: 0xCA
+name: 'LID_CA'
+kind: 'other'
+access: 'read'
+length: 2
+params:
+  SOOT_MASS:
+    bits: '1.7-2.0'
+    comment:
+      en: 'Estimated soot mass in the particulate filter'
+    type: 'uint'
+    units: 'g'

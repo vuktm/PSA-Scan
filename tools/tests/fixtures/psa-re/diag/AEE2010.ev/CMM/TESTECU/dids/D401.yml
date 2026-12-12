@@ -1,0 +1,18 @@
+did: 0xD401
+name: 'BATTERY'
+kind: 'live'
+access: 'read'
+length: 1
+params:
+  BATTERY_VOLTAGE:
+    bits: '1.7-1.0'
+    comment:
+      en: 'Battery voltage'
+    type: 'uint'
+    factor: 0.1
+    units: 'V'
+  RAIL_FLAG:
+    bits: '1.0'
+    comment:
+      en: 'Fuel rail pressure regulator active'
+    type: 'bool'

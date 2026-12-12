@@ -69,6 +69,24 @@ public class ReadingCatalogTests : IDisposable
     }
 
     [Fact]
+    public void Generated_b78_data_loads()
+    {
+        var catalog = ReadingCatalog.Load(RealData, RealVehicle);
+
+        catalog.ModelsFor("engine").Should().Contain("EDC17C10_BR2");
+        var edc = catalog.For("engine", "EDC17C10_BR2").Where(r => r.EcuModel == "EDC17C10_BR2").ToList();
+        edc.Should().Contain(r => System.Text.RegularExpressions.Regex.IsMatch(r.Name, "soot",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+        edc.Count(r => r.Name.StartsWith("Correction of injector flow rate cylinder", StringComparison.Ordinal))
+            .Should().Be(4);
+        edc.Should().OnlyContain(r => !r.Verified && r.Service == ReadingService.Kwp21);
+        edc.Should().NotContain(r => r.Identifier == 0x87);
+        catalog.Identification("engine").Should().NotBeEmpty();
+        catalog.ModelsFor("bsi").Should().Equal("BSI2010");
+        catalog.For("bsi", "BSI2010").Should().NotBeEmpty().And.OnlyContain(r => r.Service == ReadingService.Uds22);
+    }
+
+    [Fact]
     public void Missing_readings_folder_is_fine()
     {
         var catalog = ReadingCatalog.Load(RealData, Path.Combine(_root, "nothing"));

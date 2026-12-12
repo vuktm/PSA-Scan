@@ -1,0 +1,11 @@
+did: 0xD400
+name: 'CRASH_STATE'
+kind: 'live'
+access: 'read'
+length: 1
+params:
+  CRASH:
+    bits: '1.7'
+    comment:
+      en: 'Crash recorded'
+    type: 'bool'

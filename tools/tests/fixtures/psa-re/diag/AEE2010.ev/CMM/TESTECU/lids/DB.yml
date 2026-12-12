@@ -1,0 +1,11 @@
+lid: 0xDB
+name: 'LID_DB'
+kind: 'live'
+access: 'read'
+length: null
+params:
+  BLOCK:
+    bits: '1.7-n'
+    comment:
+      en: 'Variable block'
+    type: 'bytes'

@@ -1,0 +1,3 @@
+node: 'CMM'
+model: 'TESTECU'
+protocols: ['UDS', 'KWP-PSA2000']

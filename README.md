@@ -137,7 +137,7 @@ The core logic and tests build on any system with the .NET 8 SDK. The app (`src/
 
 - [ludwig-v's arduino-psa-diag](https://github.com/ludwig-v/arduino-psa-diag) for the public PSA diagnostic IDs and commands.
 - [jseobd](https://github.com/statictoad/jseobd) by Julien Boutoille (MIT licence) for the standard OBD-II P0 code descriptions.
-- The PSA-RE project, for its public reverse-engineering work on PSA vehicles.
+- [PSA-RE](https://github.com/prototux/PSA-RE) (Apache 2.0), for its public reverse-engineering work on PSA vehicles and the ECU live data readings in `data/vehicles/citroen-c4-picasso-b78/readings/`, generated from commit `b4f092c` by `tools/import-psa-re.py`. Unverified; see `data/third-party/psa-re/NOTICE.md`.
 
 ## Licence
 

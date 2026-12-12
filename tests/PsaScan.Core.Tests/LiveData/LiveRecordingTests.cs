@@ -244,4 +244,49 @@ public class LiveRecordingTests : IDisposable
         f.Samples[2].Raw.Should().BeNull();
         File.ReadAllText(P()).Should().Contain("0BB8");
     }
+
+    private sealed class ThrowingStream : MemoryStream
+    {
+        public bool Throw;
+        public bool Closed;
+        public override void Flush() { if (Throw) throw new IOException("disk full"); base.Flush(); }
+        public override void Write(byte[] buffer, int offset, int count) { if (Throw) throw new IOException("disk full"); base.Write(buffer, offset, count); }
+        public override void Write(ReadOnlySpan<byte> buffer) { if (Throw) throw new IOException("disk full"); base.Write(buffer); }
+        protected override void Dispose(bool disposing) { Closed = true; base.Dispose(disposing); }
+    }
+
+    [Fact]
+    public async Task Io_failure_faults_writer_without_throwing_and_still_disposes()
+    {
+        var clock = new ManualClock();
+        var stream = new ThrowingStream();
+        var w = LiveRecordingWriter.Create(stream, Header(), clock);
+        var raised = new List<Exception>();
+        w.Faulted += raised.Add;
+
+        w.Add(Cycle(T0, 1, "a"));
+        stream.Throw = true;
+        clock.Advance(TimeSpan.FromSeconds(1.1));
+        var act = () => { w.Add(Cycle(T0, 2, "a")); w.AddMarker(new Marker(T0, "m")); clock.FireTimers(); w.Add(Cycle(T0, 3, "a")); };
+        act.Should().NotThrow();
+        w.IsFaulted.Should().BeTrue();
+        w.Fault.Should().BeOfType<IOException>();
+        raised.Should().ContainSingle();
+
+        // timer path alone
+        var stream2 = new ThrowingStream();
+        var clock2 = new ManualClock();
+        var w2 = LiveRecordingWriter.Create(stream2, Header(), clock2);
+        w2.Add(Cycle(T0, 1, "a"));
+        stream2.Throw = true;
+        var tick = () => clock2.FireTimers();
+        tick.Should().NotThrow();
+        w2.IsFaulted.Should().BeTrue();
+
+        await w.DisposeAsync();
+        await w2.DisposeAsync();
+        stream.Closed.Should().BeTrue();
+        stream2.Closed.Should().BeTrue();
+        raised.Should().ContainSingle();
+    }
 }

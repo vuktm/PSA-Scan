@@ -28,40 +28,72 @@ public sealed class LiveRecordingWriter : IAsyncDisposable
     private DateTimeOffset _lastFlush;
     private bool _dirty;
     private bool _disposed;
+    private Exception? _fault;
 
-    private LiveRecordingWriter(string path, RecordingHeader h, TimeProvider clock)
+    /// <summary>Raised once, on the thread that hit the error, when writing fails (disk full, drive removed...). The writer then stops writing.</summary>
+    public event Action<Exception>? Faulted;
+    public bool IsFaulted { get { lock (_gate) return _fault is not null; } }
+    public Exception? Fault { get { lock (_gate) return _fault; } }
+
+    private LiveRecordingWriter(Stream stream, RecordingHeader h, TimeProvider clock)
     {
         _clock = clock;
-        var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
-        _out = new StreamWriter(fs, new UTF8Encoding(false)) { NewLine = "\n" };
+        _out = new StreamWriter(stream, new UTF8Encoding(false)) { NewLine = "\n" };
         _out.WriteLine(LiveRecording.HeaderLine(h));
         _out.Flush();
         _lastFlush = clock.GetUtcNow();
-        _timer = clock.CreateTimer(_ => { lock (_gate) { if (!_disposed && _dirty) FlushLocked(); } }, null, FlushEvery, FlushEvery);
+        _timer = clock.CreateTimer(_ => Tick(), null, FlushEvery, FlushEvery);
     }
 
     public static LiveRecordingWriter Create(string path, RecordingHeader h, TimeProvider? clock = null) =>
-        new(path, h, clock ?? TimeProvider.System);
+        Create(new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read), h, clock);
+
+    internal static LiveRecordingWriter Create(Stream stream, RecordingHeader h, TimeProvider? clock = null)
+    {
+        try { return new LiveRecordingWriter(stream, h, clock ?? TimeProvider.System); }
+        catch { stream.Dispose(); throw; }
+    }
 
     public void Add(IReadOnlyList<LiveSample> cycle)
     {
         if (cycle.Count == 0) return;
-        var line = LiveRecording.CycleLine(cycle);
-        WriteLine(line);
+        WriteLine(LiveRecording.CycleLine(cycle));
     }
 
     public void AddMarker(Marker m) => WriteLine(LiveRecording.MarkerLine(m));
 
-    private void WriteLine(string line)
+    private static bool IsIoError(Exception e) => e is IOException or UnauthorizedAccessException or ObjectDisposedException;
+
+    private void Tick()
     {
+        Exception? raised = null;
         lock (_gate)
         {
-            if (_disposed) return;
-            _out.WriteLine(line);
-            _dirty = true;
-            if (_clock.GetUtcNow() - _lastFlush >= FlushEvery) FlushLocked();
+            if (_disposed || _fault is not null || !_dirty) return;
+            try { FlushLocked(); }
+            catch (Exception e) when (IsIoError(e)) { raised = SetFault(e); }
         }
+        if (raised is not null) Faulted?.Invoke(raised);
     }
+
+    private void WriteLine(string line)
+    {
+        Exception? raised = null;
+        lock (_gate)
+        {
+            if (_disposed || _fault is not null) return;
+            try
+            {
+                _out.WriteLine(line);
+                _dirty = true;
+                if (_clock.GetUtcNow() - _lastFlush >= FlushEvery) FlushLocked();
+            }
+            catch (Exception e) when (IsIoError(e)) { raised = SetFault(e); }
+        }
+        if (raised is not null) Faulted?.Invoke(raised);
+    }
+
+    private Exception SetFault(Exception e) => _fault = e; // caller holds the lock
 
     private void FlushLocked()
     {
@@ -72,14 +104,18 @@ public sealed class LiveRecordingWriter : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await _timer.DisposeAsync();
+        try { await _timer.DisposeAsync(); } catch { /* timer teardown must not mask the file release */ }
+        Exception? raised = null;
         lock (_gate)
         {
             if (_disposed) return;
             _disposed = true;
-            _out.Flush();
-            _out.Dispose();
+            try { if (_fault is null) _out.Flush(); }
+            catch (Exception e) when (IsIoError(e)) { raised = SetFault(e); }
+            try { _out.Dispose(); }
+            catch (Exception e) when (IsIoError(e)) { if (_fault is null) raised = SetFault(e); }
         }
+        if (raised is not null) Faulted?.Invoke(raised);
     }
 }
 

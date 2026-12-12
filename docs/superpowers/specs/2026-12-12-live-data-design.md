@@ -55,6 +55,7 @@ list, marked"** and then **"bundle in our repo"**:
 **Non-goals (this build)**
 - Actuator tests, coding, service functions, J2534 (separate roadmap items).
 - Custom gauge dashboards, alarms/thresholds, imperial unit conversion.
+- Other CAN adapters (SocketCAN, J2534, ESP32) – they reuse the ISO-TP layer later.
 - Cars other than the B78 (data structure should not prevent them later).
 - Discovering unknown IDs by scanning ranges (the "finder" idea Alan did not pick).
 
@@ -244,11 +245,22 @@ For Alan's ELM327 sitting on an OBD splitter cable alongside his Launch tool.
   and **`L` (listen-only)**, so the CANable never acknowledges or sends a frame; parses `t`/`T` frame
   lines with timestamps on (`Z1`); closes with `C`. If the device does not answer as slcan (e.g. it
   has candleLight firmware), the app says so and links to how to switch firmware.
-  **CANable is listen-only in this build.** Using it for faults and live data needs our own ISO-TP
-  layer and comes with the SocketCAN / own-adapter roadmap item.
-- Connection screen: adapter type choice **ELM327 / vLinker (auto-detected)** or **CANable (listen
-  only)**; when CANable is chosen, Faults and Live data say "listen-only adapter" and only Listen
-  is available.
+- **CANable does everything (Alan's decision):** a second CANable mode, `SlcanChannel`, implements
+  `IDiagnosticChannel` so Faults, Live data, VIN read and the reliability test work through it:
+  - opened normally (`S6`, `Z1`, `O`) — this mode acknowledges frames, so it is only used when PSA Scan
+    is the only tester on the car; Listen uses `L` as above;
+  - our own **ISO-TP layer** (ISO 15765-2): single frames, first/consecutive frames when sending,
+    flow control (`30 00 00` as the ELM path uses) when receiving multi-frame replies, separation time
+    and block size honoured from the ECU's flow control, N_Bs/N_Cr timeouts, and waiting through
+    `7F xx 78` like the ELM path;
+  - frames sent with DLC 8; the padding byte is taken from what the Launch tool and the ELM path put
+    on the wire (Alan's listen capture is the check) — *builder's call until then, default 0x00*;
+  - all existing safety rules apply unchanged: the same WriteGate / adapter reliability test, the same
+    allowed services, the same disconnect handling (USB pulled → `AdapterDisconnectedException`).
+  - ISO-TP is written transport-neutral (frames in, frames out) so the later SocketCAN, direct-USB
+    J2534 and own-ESP32 adapters reuse it.
+- Connection screen: adapter type **ELM327 / vLinker (auto-detected)** or **CANable**. Using the
+  CANable for scanning while another tool is also connected is warned against; listening is always fine.
 
 ## 7. Testing
 
@@ -261,6 +273,10 @@ For Alan's ELM327 sitting on an OBD splitter cable alongside his Launch tool.
 - Recording: write → replay round trip; truncated file still replays; CSV columns and markers.
 - App: headless tests for the page bindings (existing BindingErrorSink guard), Add-readings dialog,
   preset loading, replay slider.
+- ISO-TP layer against scripted frame sequences: single/multi-frame both ways, flow control with
+  block size and STmin, timeouts, `7F 78` pending, out-of-order sequence numbers → error.
+- `SlcanChannel` end to end over a fake slcan device that answers like an ECU (reuse the simulator's
+  replies), including USB unplug mid-request.
 - `SlcanListener` with a fake serial stream: open sequence `S6`/`Z1`/`L`/`O`, frame parsing (11-bit,
   timestamps, bad lines), close `C`, non-slcan device detection; STN detection and STN monitor commands.
 - Listen mode with a fake ELM stream: monitor output parsing, ISO-TP reassembly, BUFFER FULL restart,
@@ -272,7 +288,8 @@ For Alan's ELM327 sitting on an OBD splitter cable alongside his Launch tool.
 **Alan decided:** all four reading kinds; use is diagnosing; standard + public list marked
 unverified; bundle PSA-RE data in our repo; fuel rail pressure must be live, via the standard PID
 and a listen mode for capturing the Launch tool's requests; listening works with ELM327 clones,
-vLinker FS (STN) and CANable 2.0 (listen-only).
+vLinker FS (STN) and CANable 2.0; the CANable also does faults and live data through our own
+ISO-TP layer.
 
 **My calls (Alan can change):** import `live` + `other` records; main layout only where PSA-RE gives
 alternatives; skip multiplexed records;

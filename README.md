@@ -96,11 +96,12 @@ data/
 `vehicle.json`:
 
 ```json
-{"id":"citroen-c4-picasso-b78","name":"Citroën C4 Picasso II (B78)","vinPatterns":["^VF7"]}
+{"id":"citroen-c4-picasso-b78","name":"Citroën C4 Picasso II (B78)","shortName":"C4 Picasso","vinPatterns":["^VF7"]}
 ```
 
 - `id`: a short unique name for the car.
 - `name`: what the user sees.
+- `shortName` (optional): the model name used in live data recording names, e.g. `C4 Picasso – DPF check`. Without it the full `name` is used.
 - `vinPatterns`: regular expressions; a car whose VIN matches one of them is recognised as this vehicle.
 
 A module file:

@@ -31,6 +31,7 @@ public sealed partial class LiveDataViewModel : ObservableObject
     private readonly string _recordingsFolder;
     private readonly IFileSaver _saver;
     private readonly Func<Task<string?>> _pickRecording;
+    private readonly Func<string, Task<string?>> _askRecordingName;
     private readonly Action<Action> _dispatch;
     private readonly TimeProvider _clock;
     private readonly Func<string, Stream>? _openRecordingFile;
@@ -49,15 +50,18 @@ public sealed partial class LiveDataViewModel : ObservableObject
     private DateTimeOffset _recordingStart;
     private string? _lastRecordingPath;
     private List<LiveReadingRowViewModel>? _liveRows;
+    private string? _lastPreset;
+    private HashSet<string>? _presetRowIds;
 
     /// <param name="recordingsFolder">Where recordings go; created when the first recording starts.</param>
     /// <param name="pickRecording">Asks the user for a <c>.psalive</c> file to replay; null = cancelled.</param>
+    /// <param name="askRecordingName">Asks for the recording's name, given the suggestion; null (Cancel) keeps the suggestion.</param>
     /// <param name="dispatch">Runs an action on the UI thread.</param>
     /// <param name="openRecordingFile">Opens the stream for a new recording (tests); default creates the file.</param>
     public LiveDataViewModel(
         ConnectionViewModel connection, ReadingCatalog catalog, UserSettingsStore settings, LivePresets presets,
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> suppliers, string recordingsFolder,
-        IFileSaver saver, Func<Task<string?>> pickRecording, Action<Action> dispatch,
+        IFileSaver saver, Func<Task<string?>> pickRecording, Func<string, Task<string?>> askRecordingName, Action<Action> dispatch,
         TimeProvider? clock = null, Func<string, Stream>? openRecordingFile = null)
     {
         _connection = connection;
@@ -68,6 +72,7 @@ public sealed partial class LiveDataViewModel : ObservableObject
         _recordingsFolder = recordingsFolder;
         _saver = saver;
         _pickRecording = pickRecording;
+        _askRecordingName = askRecordingName;
         _dispatch = dispatch;
         _clock = clock ?? TimeProvider.System;
         _openRecordingFile = openRecordingFile;
@@ -79,6 +84,8 @@ public sealed partial class LiveDataViewModel : ObservableObject
     public IReadOnlyList<string> PresetNames => _presets.Names;
 
     [ObservableProperty] private bool isRunning;
+    /// <summary>The poller is actually running (not just starting up): recording is possible only then.</summary>
+    [ObservableProperty] private bool isPolling;
     [ObservableProperty] private bool isRecording;
     [ObservableProperty] private TimeSpan recordingElapsed;
     [ObservableProperty] private double readingsPerSecond;
@@ -92,8 +99,9 @@ public sealed partial class LiveDataViewModel : ObservableObject
     {
         StartCommand.NotifyCanExecuteChanged();
         StopCommand.NotifyCanExecuteChanged();
-        ToggleRecordCommand.NotifyCanExecuteChanged();
     }
+
+    partial void OnIsPollingChanged(bool value) => ToggleRecordCommand.NotifyCanExecuteChanged();
 
     partial void OnIsRecordingChanged(bool value)
     {
@@ -143,6 +151,7 @@ public sealed partial class LiveDataViewModel : ObservableObject
 
     private void SetRows(IEnumerable<LiveReadingRowViewModel> rows)
     {
+        ClearPreset();
         Rows.Clear();
         GraphedRows.Clear();
         _rowById.Clear();
@@ -173,15 +182,21 @@ public sealed partial class LiveDataViewModel : ObservableObject
         var ids = _presets.IdsFor(name, EngineModel);
         if (ids.Count == 0) { StatusText = $"No {name} readings are known for the {EngineModel} engine ECU."; return; }
 
+        ClearPreset();
         var added = 0;
+        var produced = new HashSet<string>(StringComparer.Ordinal);
         foreach (var listed in ids)
         {
             var rail = listed == LivePresets.RailPressureId;
             var id = rail && _pidSupport is not null ? RailPressureId(_pidSupport) : listed;
-            if (id is null || _rowById.ContainsKey(id) || _catalog.Find(id) is not { } def) continue;
+            if (id is null || _catalog.Find(id) is not { } def) continue;
+            produced.Add(id);
+            if (_rowById.ContainsKey(id)) continue;
             AddRow(def).FromRailPreset = rail && _pidSupport is null;
             added++;
         }
+        _lastPreset = name;
+        _presetRowIds = produced; // the rows count as "the preset" only while they are exactly this set
         StatusText = IsRunning && added > 0 ? "Press Stop, then Start, to read the new readings." : $"{name}: {added} reading(s) added.";
     }
 
@@ -193,6 +208,7 @@ public sealed partial class LiveDataViewModel : ObservableObject
     public void AddReadings(IEnumerable<string> ids)
     {
         if (Replay is not null) { StatusText = "Close the replay first."; return; }
+        ClearPreset();
         var added = 0;
         foreach (var id in ids)
         {
@@ -206,7 +222,42 @@ public sealed partial class LiveDataViewModel : ObservableObject
     [RelayCommand]
     private void RemoveRow(LiveReadingRowViewModel? row)
     {
-        if (row is not null) RemoveRowCore(row);
+        if (row is null) return;
+        ClearPreset();
+        RemoveRowCore(row);
+    }
+
+    // ---- recording names ----------------------------------------------------------------------------------
+
+    private void ClearPreset()
+    {
+        _lastPreset = null;
+        _presetRowIds = null;
+    }
+
+    /// <summary>The system (not the user) swapped or dropped a row: keeps "preset applied last and unchanged" true.</summary>
+    private void PresetRowReplaced(string oldId, string? newId)
+    {
+        if (_presetRowIds is null) return;
+        _presetRowIds.Remove(oldId);
+        if (newId is not null) _presetRowIds.Add(newId);
+    }
+
+    /// <summary>
+    /// The name offered when a recording ends: <c>&lt;car&gt; – &lt;what&gt;</c>. What = the preset ("DPF check",
+    /// "Basics") while the rows still are exactly what it applied last, else the first reading plus " + N more".
+    /// </summary>
+    public string SuggestedRecordingName => SuggestName(Rows);
+
+    private string SuggestName(IReadOnlyList<LiveReadingRowViewModel> recorded)
+    {
+        string what;
+        if (_lastPreset is { } preset && _presetRowIds is { } ids && ids.SetEquals(Rows.Select(r => r.Id)))
+            what = preset == "Basics" ? "Basics" : preset + " check";
+        else if (recorded.Count == 0) what = "Live data";
+        else what = recorded.Count == 1 ? recorded[0].Name : $"{recorded[0].Name} + {recorded.Count - 1} more";
+        var car = _connection.SelectedVehicle?.DisplayShortName;
+        return car is null ? what : $"{car} – {what}";
     }
 
     [RelayCommand]
@@ -261,6 +312,7 @@ public sealed partial class LiveDataViewModel : ObservableObject
             StatusText = "Finding out which engine ECU the car has…";
             var map = _suppliers.TryGetValue(EngineModule, out var s) ? s : new Dictionary<string, string>();
             model = await EngineModelDetector.DetectAsync(ch, module, _catalog, map, _timeout, ct);
+            ct.ThrowIfCancellationRequested(); // stopped meanwhile: do not store the model or touch the status
         }
         if (model is null)
         {

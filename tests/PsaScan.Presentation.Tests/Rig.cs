@@ -117,6 +117,10 @@ public sealed class Rig : IDisposable
     public string RecordingsFolder => Path.Combine(_temp, "recordings");
     /// <summary>What the live page's "Replay…" picker returns.</summary>
     public string? PickedRecording { get; set; }
+    /// <summary>Suggestions the live page offered when asking for a recording name.</summary>
+    public List<string> NameSuggestions { get; } = new();
+    /// <summary>What the name box answers: null = Cancel. Default: accept the suggestion.</summary>
+    public Func<string, string?> NameAnswer { get; set; } = s => s;
     /// <summary>Number of times the live view-model dispatched work to the "UI thread".</summary>
     public int LiveDispatches => Volatile.Read(ref _liveDispatches);
     private int _liveDispatches;
@@ -153,6 +157,7 @@ public sealed class Rig : IDisposable
         LiveData = new LiveDataViewModel(Connection, LiveCatalog, Settings,
             LivePresets.Load(Path.Combine(B78Folder, "live-presets.json")), EcuSupplierMap.Load(B78Folder),
             RecordingsFolder, Saver, () => Task.FromResult(PickedRecording),
+            s => { NameSuggestions.Add(s); return Task.FromResult(NameAnswer(s)); },
             a => { Interlocked.Increment(ref _liveDispatches); a(); },
             clock, openRecordingFile);
     }

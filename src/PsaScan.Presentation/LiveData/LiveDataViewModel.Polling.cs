@@ -15,6 +15,7 @@ public sealed partial class LiveDataViewModel
     [RelayCommand(CanExecute = nameof(CanStart))]
     private async Task StartAsync()
     {
+        if (IsRunning) return;
         if (Replay is not null) CloseReplay();
         var vehicle = _connection.SelectedVehicle;
         var ch = _connection.Channel;
@@ -27,7 +28,12 @@ public sealed partial class LiveDataViewModel
         var lost = false;
         try
         {
-            if (vehicle.Modules.Any(m => m.Id == EngineModule) && !await EnsureEngineModelAsync(ch, vehicle, scope.Token))
+            // Without a known engine model the standard OBD rows and other modules' rows are still read; only the
+            // engine model rows wait for a choice (see NeedsModel).
+            var modelKnown = !vehicle.Modules.Any(m => m.Id == EngineModule) || await EnsureEngineModelAsync(ch, vehicle, scope.Token);
+            scope.Token.ThrowIfCancellationRequested(); // Stop during detection: leave rows and status alone
+            var waiting = modelKnown ? new List<LiveReadingRowViewModel>() : Rows.Where(NeedsModel).ToList();
+            if (!modelKnown && waiting.Count == Rows.Count)
             {
                 StatusText = "Could not tell which engine ECU the car has – choose it, then press Start.";
                 return;
@@ -41,13 +47,14 @@ public sealed partial class LiveDataViewModel
                     _pidSupport = await ObdPidSupport.QueryAsync(ch, _timeout, scope.Token);
                     _pidChannel = _pidSupport is null ? null : ch;
                 }
+                scope.Token.ThrowIfCancellationRequested();
                 ApplyPidSupport(_pidSupport, notes);
             }
 
             var modules = vehicle.Modules.Select(m => m.Id).ToHashSet();
-            var polled = Rows.Where(r => r.Definition is not null && modules.Contains(r.Definition.ModuleId)).ToList();
+            var polled = Rows.Where(r => r.Definition is not null && modules.Contains(r.Definition.ModuleId) && !waiting.Contains(r)).ToList();
             foreach (var r in Rows) r.Reset();
-            foreach (var r in Rows.Except(polled)) r.ValueText = "not on this car";
+            foreach (var r in Rows.Except(polled)) r.ValueText = waiting.Contains(r) ? "choose engine type" : "not on this car";
             if (polled.Count == 0)
             {
                 StatusText = notes.Count > 0 ? string.Join(" ", notes) : "None of these readings are on this car.";
@@ -60,12 +67,14 @@ public sealed partial class LiveDataViewModel
             var poller = _poller = new LivePoller(ch, _timeout, _clock);
             poller.CycleCompleted += c => OnCycle(buffer, c);
             var cts = _cts = CancellationTokenSource.CreateLinkedTokenSource(scope.Token);
+            if (waiting.Count > 0) notes.Add("Engine readings need the engine type – choose it, then press Stop and Start.");
             StatusText = notes.Count > 0 ? string.Join(" ", notes) : "Reading live data";
             started = true;
+            IsPolling = true;
             _run = RunAsync(poller, plan, scope, cts, _connection.RawChannel);
         }
         catch (AdapterDisconnectedException) { lost = true; }
-        catch (OperationCanceledException) { StatusText = "Stopped"; }
+        catch (OperationCanceledException) { if (Replay is null) StatusText = "Stopped"; }
         catch (Exception ex) { StatusText = $"Could not start: {ex.Message}"; }
         finally
         {
@@ -79,6 +88,9 @@ public sealed partial class LiveDataViewModel
         if (lost) await AdapterLostAsync();
     }
 
+    /// <summary>An engine reading of a specific ECU model, which cannot be read before the model is known.</summary>
+    private bool NeedsModel(LiveReadingRowViewModel r) => r.Definition is { EcuModel: not null } d && d.ModuleId == EngineModule;
+
     /// <summary>Swaps preset rail pressure rows for the PID the car supports; removes unsupported standard readings.</summary>
     private void ApplyPidSupport(HashSet<byte>? support, List<string> notes)
     {
@@ -86,7 +98,8 @@ public sealed partial class LiveDataViewModel
         {
             row.FromRailPreset = false;
             if (support is null || RailPressureId(support) is not { } id || id == row.Id) continue;
-            if (_rowById.ContainsKey(id)) { RemoveRowCore(row); continue; }
+            if (_rowById.ContainsKey(id)) { PresetRowReplaced(row.Id, id); RemoveRowCore(row); continue; }
+            PresetRowReplaced(row.Id, id);
             var replacement = NewRow(_catalog.Find(id)!);
             Rows[Rows.IndexOf(row)] = replacement;
             GraphedRows.Remove(row);
@@ -96,7 +109,7 @@ public sealed partial class LiveDataViewModel
 
         var unsupported = Rows.Where(r => r.Definition is { Service: ReadingService.Obd01 } d
                                           && (support is null || !support.Contains((byte)d.Identifier))).ToList();
-        foreach (var r in unsupported) RemoveRowCore(r);
+        foreach (var r in unsupported) { PresetRowReplaced(r.Id, null); RemoveRowCore(r); }
         if (support is null && unsupported.Count > 0) notes.Add("Engine did not answer standard readings.");
         else if (unsupported.Count > 0) notes.Add("Not supported by this car: " + string.Join(", ", unsupported.Select(r => r.Name)) + ".");
     }
@@ -113,7 +126,8 @@ public sealed partial class LiveDataViewModel
 
         await poller.DisposeAsync();
         ApplyPending(_buffer); // the last values, e.g. the poller's final "no answer" cycle
-        await StopRecordingAsync(null);
+        await StopRecordingAsync(announce: false);
+        IsPolling = false;
         _poller = null;
         _cts = null;
         _scope = null;

@@ -289,4 +289,60 @@ public class LiveRecordingTests : IDisposable
         stream2.Closed.Should().BeTrue();
         raised.Should().ContainSingle();
     }
+
+    [Fact]
+    public async Task Name_line_round_trips()
+    {
+        await using (var w = LiveRecordingWriter.Create(P(), Header()))
+        {
+            w.SetName("first");
+            w.SetName("C4 Picasso – DPF check");
+        }
+        var f = LiveRecording.Read(P());
+        f.Name.Should().Be("C4 Picasso – DPF check", "the last name line wins");
+        f.WasTruncated.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Read_without_name_gives_null()
+    {
+        await using (LiveRecordingWriter.Create(P(), Header())) { }
+        LiveRecording.Read(P()).Name.Should().BeNull();
+    }
+
+    [Fact]
+    public void SetName_on_faulted_writer_is_noop()
+    {
+        var w = LiveRecordingWriter.Create(new FailAfterHeaderStream(), Header());
+        w.AddMarker(new Marker(T0, "x"));
+        w.SetName("late");
+        w.IsFaulted.Should().BeTrue();
+    }
+
+    private sealed class FailAfterHeaderStream : MemoryStream
+    {
+        private bool _headerDone;
+        public override void Flush() { if (_headerDone) throw new IOException("disk full"); _headerDone = true; }
+        public override void Write(byte[] b, int o, int c) { if (_headerDone) throw new IOException("disk full"); base.Write(b, o, c); }
+        public override void Write(ReadOnlySpan<byte> b) { if (_headerDone) throw new IOException("disk full"); base.Write(b); }
+    }
+
+    [Theory]
+    [InlineData("C4 Picasso – DPF check", "C4 Picasso – DPF check")]
+    [InlineData("a\\b/c:d*e?f\"g<h>i|j", "abcdefghij")]
+    [InlineData("  spaced  ", "spaced")]
+    [InlineData("tab\there\u0001x", "tabherex")]
+    [InlineData("???", "recording")]
+    [InlineData("   ", "recording")]
+    [InlineData("", "recording")]
+    public void Suggested_file_name_strips_unsafe_chars(string input, string expected) =>
+        LiveRecording.SuggestFileName(input).Should().Be(expected);
+
+    [Fact]
+    public void Suggested_file_name_is_at_most_80_chars()
+    {
+        var n = LiveRecording.SuggestFileName(new string('x', 200) + " end");
+        n.Length.Should().Be(80);
+        LiveRecording.SuggestFileName(new string('x', 79) + " yyy").Should().Be(new string('x', 79), "trailing space is trimmed after cutting");
+    }
 }

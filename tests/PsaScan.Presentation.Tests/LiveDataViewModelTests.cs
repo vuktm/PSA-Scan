@@ -213,7 +213,7 @@ public class LiveDataViewModelTests
         again.IsChecked(row.Id).Should().BeTrue();
         var vm2 = new LiveDataViewModel(rig.Connection, Rig.LiveCatalog, again,
             LivePresets.Load(Path.Combine(Rig.B78Folder, "live-presets.json")), EcuSupplierMap.Load(Rig.B78Folder),
-            rig.RecordingsFolder, rig.Saver, () => Task.FromResult<string?>(null), a => a());
+            rig.RecordingsFolder, rig.Saver, () => Task.FromResult<string?>(null), n => Task.FromResult<string?>(n), a => a());
         vm2.ChooseModelCommand.Execute(Edc);
         await vm2.ApplyPresetCommand.ExecuteAsync("Injectors");
         var row2 = vm2.Rows.Single(r => r.Id == row.Id);
@@ -272,7 +272,7 @@ public class LiveDataViewModelTests
         await vm.StopCommand.ExecuteAsync(null);
 
         var file = Directory.GetFiles(rig.RecordingsFolder).Should().ContainSingle().Subject;
-        Path.GetFileName(file).Should().Be("psa-live-20261212-100000.psalive");
+        Path.GetFileName(file).Should().Be("Engine speed + 12 more.psalive".Insert(0, "C4 Picasso – "));
         var rec = LiveRecording.Read(file);
         rec.Header.Vin.Should().Be(Rig.Vin);
         rec.Header.AppVersion.Should().NotBeNullOrEmpty();
@@ -283,7 +283,7 @@ public class LiveDataViewModelTests
 
         // Export CSV works for the last recording too.
         await vm.ExportCsvCommand.ExecuteAsync(null);
-        rig.Saver.Saved.Should().ContainSingle().Which.Name.Should().Be("psa-live-20261212-100000.csv");
+        rig.Saver.Saved.Should().ContainSingle().Which.Name.Should().Be("C4 Picasso – Engine speed + 12 more.csv");
         rig.Saver.Saved[0].Content.Should().StartWith("time,");
     }
 
@@ -399,6 +399,8 @@ public class LiveDataViewModelTests
         vm.Replay.Should().NotBeNull();
     }
 
+    private const string EngineRow = "engine.EDC17C10_BR2.lidC9.CORRECTION_INJECTOR_FLOW_RATE_CYLINDER_1";
+
     [Fact]
     public async Task Model_choice_needed_when_detection_fails()
     {
@@ -406,7 +408,7 @@ public class LiveDataViewModelTests
         using var rig = LiveRig(clock, ch => new NoIdentChannel(ch));
         var vm = rig.LiveData;
         await ConnectAsync(rig);
-        await vm.ApplyPresetCommand.ExecuteAsync("Basics");
+        vm.AddReadings(new[] { EngineRow }); // only an engine-model reading: nothing can be read without the model
 
         await vm.StartCommand.ExecuteAsync(null);
 
@@ -424,6 +426,348 @@ public class LiveDataViewModelTests
         await vm.StartCommand.ExecuteAsync(null);
         vm.IsRunning.Should().BeTrue("the chosen model is used without detecting again");
         await vm.StopCommand.ExecuteAsync(null);
+    }
+
+    [Fact]
+    public async Task Start_with_unknown_model_polls_standard_rows()
+    {
+        var clock = new ManualClock();
+        PidMaskChannel? spy = null;
+        using var rig = LiveRig(clock, ch => spy = new PidMaskChannel(new NoIdentChannel(ch)));
+        var vm = rig.LiveData;
+        await ConnectAsync(rig);
+        await vm.ApplyPresetCommand.ExecuteAsync("Basics");
+        vm.AddReadings(new[] { EngineRow });
+
+        await vm.StartCommand.ExecuteAsync(null);
+
+        vm.IsRunning.Should().BeTrue(vm.StatusText);
+        vm.EngineModel.Should().BeNull();
+        vm.NeedsModelChoice.Should().BeTrue("the picker stays available for the engine rows");
+        var rpm = Row(vm, "obd.010C");
+        await Eventually(() => rpm.Status == ValueStatus.Ok, "standard readings are polled without a model");
+        var engineRow = Row(vm, EngineRow);
+        engineRow.ValueText.Should().Be("choose engine type");
+        engineRow.Status.Should().BeNull();
+        lock (spy!.Sent) spy.Sent.Should().NotContain(x => x.StartsWith("6A8:21C9", StringComparison.Ordinal),
+            "engine model rows are not in the poll plan");
+        await vm.StopCommand.ExecuteAsync(null);
+    }
+
+    /// <summary>Ignores cancellation (like a slow adapter) and holds every send until released.</summary>
+    private sealed class StubbornChannel : IDiagnosticChannel
+    {
+        private readonly IDiagnosticChannel _inner;
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _waiting;
+        public volatile bool Hold;
+        public bool Waiting => Volatile.Read(ref _waiting) > 0;
+        public StubbornChannel(IDiagnosticChannel inner) => _inner = inner;
+        public void Release() { Hold = false; _release.TrySetResult(); }
+        public string Description => _inner.Description;
+        public bool IsOpen => _inner.IsOpen;
+        public Task OpenAsync(CancellationToken ct) => _inner.OpenAsync(ct);
+        public ValueTask DisposeAsync() => _inner.DisposeAsync();
+        public async Task<byte[]> SendAsync(ushort requestId, ushort responseId, byte[] request, TimeSpan timeout, CancellationToken ct)
+        {
+            if (Hold)
+            {
+                Interlocked.Increment(ref _waiting);
+                await _release.Task;
+            }
+            return await _inner.SendAsync(requestId, responseId, request, timeout, CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task Stop_during_start_phase_does_not_touch_replay_rows()
+    {
+        var clock = new ManualClock();
+        StubbornChannel? slow = null;
+        using var rig = LiveRig(clock, ch => slow = new StubbornChannel(ch));
+        var vm = rig.LiveData;
+        await ConnectAsync(rig);
+        await vm.ApplyPresetCommand.ExecuteAsync("Basics");
+
+        var t0 = new DateTimeOffset(2026, 12, 12, 9, 0, 0, TimeSpan.Zero);
+        Directory.CreateDirectory(rig.RecordingsFolder);
+        var path = Path.Combine(rig.RecordingsFolder, "drive.psalive");
+        await using (var w = LiveRecordingWriter.Create(path, new RecordingHeader("1.0", Rig.Vin, "ELM327", t0, new List<RecordedReading>
+        {
+            new("obd.010C", "Engine speed", "rpm", "obd", false, false),
+        })))
+            w.Add(new[] { new LiveSample(t0, "obd.010C", new byte[] { 1, 2 }, new DecodedValue("obd.010C", ValueStatus.Ok, 800, null, "rpm")) });
+        rig.PickedRecording = path;
+
+        slow!.Hold = true;
+        var start = vm.StartCommand.ExecuteAsync(null); // blocks in model detection
+        await Eventually(() => slow.Waiting, "the start phase is waiting for the car");
+
+        await vm.OpenReplayCommand.ExecuteAsync(null); // stops the start, then shows the recording
+        var replay = vm.Replay.Should().NotBeNull().And.Subject.As<ReplayViewModel>();
+        replay.Position = 0;
+        var status = vm.StatusText;
+        status.Should().StartWith("Replaying");
+        vm.Rows.Select(r => r.Id).Should().Equal("obd.010C");
+        vm.Rows[0].ValueText.Should().Be("800");
+
+        slow.Release();
+        await start;
+
+        vm.IsRunning.Should().BeFalse();
+        rig.Connection.IsOperationRunning.Should().BeFalse();
+        vm.StatusText.Should().Be(status, "the cancelled start must not write the status line later");
+        vm.Rows.Select(r => r.Id).Should().Equal("obd.010C");
+        vm.Rows[0].ValueText.Should().Be("800", "the replay rows were not reset");
+        vm.Replay.Should().BeSameAs(replay);
+    }
+
+    [Fact]
+    public async Task Record_is_not_available_during_start_phase()
+    {
+        var clock = new ManualClock();
+        StubbornChannel? slow = null;
+        using var rig = LiveRig(clock, ch => slow = new StubbornChannel(ch));
+        var vm = rig.LiveData;
+        await ConnectAsync(rig);
+        await vm.ApplyPresetCommand.ExecuteAsync("Basics");
+
+        slow!.Hold = true;
+        var start = vm.StartCommand.ExecuteAsync(null);
+        await Eventually(() => slow.Waiting, "the start phase is waiting for the car");
+        vm.IsRunning.Should().BeTrue();
+        vm.ToggleRecordCommand.CanExecute(null).Should().BeFalse("there is nothing to record before polling begins");
+
+        slow.Release();
+        await start;
+        vm.ToggleRecordCommand.CanExecute(null).Should().BeTrue(vm.StatusText);
+
+        await vm.StopCommand.ExecuteAsync(null);
+        vm.ToggleRecordCommand.CanExecute(null).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Start_while_running_does_nothing()
+    {
+        var clock = new ManualClock();
+        using var rig = LiveRig(clock);
+        var vm = rig.LiveData;
+        await ConnectAsync(rig);
+        await vm.ApplyPresetCommand.ExecuteAsync("Basics");
+        await vm.StartCommand.ExecuteAsync(null);
+        vm.IsRunning.Should().BeTrue();
+
+        await vm.StartCommand.ExecuteAsync(null); // the button is disabled, but a direct call must be harmless
+
+        vm.IsRunning.Should().BeTrue();
+        await vm.StopCommand.ExecuteAsync(null);
+        rig.Connection.IsOperationRunning.Should().BeFalse();
+    }
+
+    // ---- naming recordings -------------------------------------------------------------------------------
+
+    private static async Task<string> RecordAndStopAsync(Rig rig, ManualClock clock)
+    {
+        var vm = rig.LiveData;
+        await vm.StartCommand.ExecuteAsync(null);
+        vm.IsRunning.Should().BeTrue(vm.StatusText);
+        await vm.ToggleRecordCommand.ExecuteAsync(null);
+        vm.IsRecording.Should().BeTrue(vm.StatusText);
+        await Task.Delay(100);
+        await vm.ToggleRecordCommand.ExecuteAsync(null);
+        vm.IsRecording.Should().BeFalse();
+        await vm.StopCommand.ExecuteAsync(null);
+        return rig.RecordingsFolder;
+    }
+
+    private static string[] Files(string folder) =>
+        Directory.GetFiles(folder).Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal).ToArray()!;
+
+    [Theory]
+    [InlineData("Basics", "C4 Picasso – Basics")]
+    [InlineData("DPF", "C4 Picasso – DPF check")]
+    public async Task Stop_asks_name_with_preset_suggestion(string preset, string expected)
+    {
+        var clock = new ManualClock();
+        using var rig = LiveRig(clock);
+        await ConnectAsync(rig);
+        await rig.LiveData.ApplyPresetCommand.ExecuteAsync(preset);
+
+        var folder = await RecordAndStopAsync(rig, clock);
+
+        rig.NameSuggestions.Should().Equal(expected);
+        Files(folder).Should().Equal(expected + ".psalive");
+        var rec = LiveRecording.Read(Path.Combine(folder, expected + ".psalive"));
+        rec.Name.Should().Be(expected);
+        rec.Samples.Should().NotBeEmpty();
+        rig.LiveData.StatusText.Should().Be("Stopped");
+    }
+
+    [Fact]
+    public async Task Typed_name_is_stored_and_used_for_the_file()
+    {
+        var clock = new ManualClock();
+        using var rig = LiveRig(clock);
+        rig.NameAnswer = _ => "  Cold start: 5/12?  ";
+        await ConnectAsync(rig);
+        await rig.LiveData.ApplyPresetCommand.ExecuteAsync("Basics");
+
+        var folder = await RecordAndStopAsync(rig, clock);
+
+        Files(folder).Should().Equal("Cold start 512.psalive");
+        LiveRecording.Read(Path.Combine(folder, "Cold start 512.psalive")).Name.Should().Be("Cold start: 5/12?");
+    }
+
+    [Fact]
+    public async Task Custom_pick_suggestion_uses_first_reading_plus_count()
+    {
+        var clock = new ManualClock();
+        using var rig = LiveRig(clock);
+        await ConnectAsync(rig);
+        rig.LiveData.AddReadings(new[] { "obd.010C", "obd.0105", "obd.010B" });
+        rig.LiveData.SuggestedRecordingName.Should().Be("C4 Picasso – Engine speed + 2 more");
+
+        await RecordAndStopAsync(rig, clock);
+        rig.NameSuggestions.Should().Equal("C4 Picasso – Engine speed + 2 more");
+
+        // one reading: no "+ 0 more"
+        using var rig2 = LiveRig(new ManualClock());
+        await ConnectAsync(rig2);
+        rig2.LiveData.AddReadings(new[] { "obd.010C" });
+        rig2.LiveData.SuggestedRecordingName.Should().Be("C4 Picasso – Engine speed");
+    }
+
+    [Fact]
+    public async Task Preset_then_any_add_or_remove_is_a_custom_pick()
+    {
+        using var rig = LiveRig(new ManualClock());
+        await ConnectAsync(rig);
+        var vm = rig.LiveData;
+        await vm.ApplyPresetCommand.ExecuteAsync("Basics");
+        vm.SuggestedRecordingName.Should().Be("C4 Picasso – Basics");
+
+        vm.RemoveRowCommand.Execute(Row(vm, "obd.0123"));
+        vm.SuggestedRecordingName.Should().Be("C4 Picasso – Engine speed + 5 more");
+
+        await vm.ApplyPresetCommand.ExecuteAsync("Basics"); // puts it back: the preset is applied last and unchanged
+        vm.SuggestedRecordingName.Should().Be("C4 Picasso – Basics");
+
+        vm.AddReadings(new[] { "obd.0111" });
+        vm.SuggestedRecordingName.Should().Be("C4 Picasso – Engine speed + 7 more");
+
+        // the preset applied last, on top of other rows, is not "unchanged"
+        await vm.ApplyPresetCommand.ExecuteAsync("Basics");
+        vm.SuggestedRecordingName.Should().Be("C4 Picasso – Engine speed + 7 more");
+    }
+
+    [Fact]
+    public async Task Cancel_keeps_suggested_name()
+    {
+        var clock = new ManualClock();
+        using var rig = LiveRig(clock);
+        rig.NameAnswer = _ => null;
+        await ConnectAsync(rig);
+        await rig.LiveData.ApplyPresetCommand.ExecuteAsync("Basics");
+
+        var folder = await RecordAndStopAsync(rig, clock);
+
+        Files(folder).Should().Equal("C4 Picasso – Basics.psalive");
+        LiveRecording.Read(Path.Combine(folder, "C4 Picasso – Basics.psalive")).Name.Should().Be("C4 Picasso – Basics");
+    }
+
+    [Fact]
+    public async Task Blank_name_keeps_suggested_name()
+    {
+        var clock = new ManualClock();
+        using var rig = LiveRig(clock);
+        rig.NameAnswer = _ => "   ";
+        await ConnectAsync(rig);
+        await rig.LiveData.ApplyPresetCommand.ExecuteAsync("Basics");
+
+        var folder = await RecordAndStopAsync(rig, clock);
+
+        Files(folder).Should().Equal("C4 Picasso – Basics.psalive");
+    }
+
+    [Fact]
+    public async Task Rename_clash_adds_number()
+    {
+        var clock = new ManualClock();
+        using var rig = LiveRig(clock);
+        await ConnectAsync(rig);
+        await rig.LiveData.ApplyPresetCommand.ExecuteAsync("Basics");
+
+        await RecordAndStopAsync(rig, clock);
+        await RecordAndStopAsync(rig, clock);
+        var folder = await RecordAndStopAsync(rig, clock);
+
+        Files(folder).Should().Equal("C4 Picasso – Basics (2).psalive", "C4 Picasso – Basics (3).psalive", "C4 Picasso – Basics.psalive");
+        LiveRecording.Read(Path.Combine(folder, "C4 Picasso – Basics (2).psalive")).Name.Should().Be("C4 Picasso – Basics",
+            "the stored name is what was asked, the file gets the number");
+    }
+
+    [Fact]
+    public async Task Rename_failure_keeps_timestamp_name_and_says_so()
+    {
+        var clock = new ManualClock();
+        using var rig = LiveRig(clock);
+        await ConnectAsync(rig);
+        await rig.LiveData.ApplyPresetCommand.ExecuteAsync("Basics");
+        Directory.CreateDirectory(Path.Combine(rig.RecordingsFolder, "C4 Picasso – Basics.psalive")); // not a file, but in the way
+
+        var vm = rig.LiveData;
+        await vm.StartCommand.ExecuteAsync(null);
+        await vm.ToggleRecordCommand.ExecuteAsync(null);
+        await Task.Delay(100);
+        await vm.ToggleRecordCommand.ExecuteAsync(null);
+
+        vm.StatusText.Should().StartWith("Recording saved as psa-live-20261212-100000.psalive (couldn't rename: ");
+        await vm.StopCommand.ExecuteAsync(null);
+        var kept = Path.Combine(rig.RecordingsFolder, "psa-live-20261212-100000.psalive");
+        File.Exists(kept).Should().BeTrue();
+        LiveRecording.Read(kept).Name.Should().Be("C4 Picasso – Basics", "the name is still stored in the file");
+        vm.ExportCsvCommand.CanExecute(null).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Crash_before_stop_leaves_timestamp_file_replayable()
+    {
+        var clock = new ManualClock();
+        using var rig = LiveRig(clock);
+        await ConnectAsync(rig);
+        var vm = rig.LiveData;
+        await vm.ApplyPresetCommand.ExecuteAsync("Basics");
+        await vm.StartCommand.ExecuteAsync(null);
+        await vm.ToggleRecordCommand.ExecuteAsync(null);
+        await Task.Delay(100);
+
+        // "crash": look at the file while the recording is still open and nothing has been named yet
+        var file = Directory.GetFiles(rig.RecordingsFolder).Should().ContainSingle().Subject;
+        Path.GetFileName(file).Should().Be("psa-live-20261212-100000.psalive");
+        var rec = LiveRecording.Read(file);
+        rec.Name.Should().BeNull();
+        rec.Header.Readings.Should().NotBeEmpty();
+        rig.NameSuggestions.Should().BeEmpty("the name is asked only on Stop");
+
+        await vm.StopCommand.ExecuteAsync(null);
+    }
+
+    [Fact]
+    public async Task Stopping_polling_while_recording_also_asks_for_the_name()
+    {
+        var clock = new ManualClock();
+        using var rig = LiveRig(clock);
+        await ConnectAsync(rig);
+        var vm = rig.LiveData;
+        await vm.ApplyPresetCommand.ExecuteAsync("Basics");
+        await vm.StartCommand.ExecuteAsync(null);
+        await vm.ToggleRecordCommand.ExecuteAsync(null);
+        await Task.Delay(100);
+
+        await vm.StopCommand.ExecuteAsync(null);
+
+        rig.NameSuggestions.Should().Equal("C4 Picasso – Basics");
+        Files(rig.RecordingsFolder).Should().Equal("C4 Picasso – Basics.psalive");
     }
 
     [Fact]

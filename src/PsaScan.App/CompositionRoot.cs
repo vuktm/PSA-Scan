@@ -53,7 +53,9 @@ public static class CompositionRoot
         var user = userFolder ?? DefaultUserFolder;
         var live = new LiveDataViewModel(connection, readings, new UserSettingsStore(user),
             LivePresets.Load(Path.Combine(liveVehicle, "live-presets.json")), EcuSupplierMap.Load(liveVehicle),
-            Path.Combine(user, "recordings"), saver, pickRecording ?? (() => Task.FromResult<string?>(null)), dispatch);
+            Path.Combine(user, "recordings"), saver, pickRecording ?? (() => Task.FromResult<string?>(null)),
+            suggestion => Task.FromResult<string?>(suggestion), // until the name box (Task 10)
+            dispatch);
         return new ShellViewModel(connection, faults, logVm, docs, live);
     }
 

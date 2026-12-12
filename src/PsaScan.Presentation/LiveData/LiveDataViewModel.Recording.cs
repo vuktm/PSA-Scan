@@ -9,12 +9,12 @@ public sealed partial class LiveDataViewModel
 {
     // ---- recording ----------------------------------------------------------------------------------------
 
-    [RelayCommand(CanExecute = nameof(IsRunning))]
+    [RelayCommand(CanExecute = nameof(IsPolling))]
     private async Task ToggleRecordAsync()
     {
         if (IsRecording)
         {
-            await StopRecordingAsync($"Recording saved: {Path.GetFileName(_lastRecordingPath)}");
+            await StopRecordingAsync(announce: true);
             return;
         }
         try
@@ -55,18 +55,61 @@ public sealed partial class LiveDataViewModel
 
     private void OnRecordingFault(LiveRecordingWriter writer, Exception ex)
     {
-        if (ReferenceEquals(Volatile.Read(ref _writer), writer)) _ = StopRecordingAsync(null);
+        if (ReferenceEquals(Volatile.Read(ref _writer), writer)) _ = StopRecordingAsync(announce: false);
         StatusText = $"Recording stopped: {ex.Message}";
     }
 
-    private async Task StopRecordingAsync(string? status)
+    /// <summary>
+    /// Ends the recording: asks for its name (Cancel or a blank answer keeps the suggestion), writes it into the file,
+    /// closes the file and renames it to the name. The file keeps its timestamp name until here, so a crash leaves a
+    /// replayable file. A rename that fails leaves the timestamp name and says so.
+    /// </summary>
+    private async Task StopRecordingAsync(bool announce)
     {
-        var writer = Interlocked.Exchange(ref _writer, null);
+        var writer = Interlocked.Exchange(ref _writer, null); // no more samples from here on
         IsRecording = false;
         if (writer is null) return;
-        try { await writer.DisposeAsync(); }
+        var path = _lastRecordingPath;
+        string? status = null;
+
+        var name = SuggestName(_polled);
+        try
+        {
+            var answer = await _askRecordingName(name);
+            if (!string.IsNullOrWhiteSpace(answer)) name = answer.Trim();
+        }
+        catch (Exception) { /* the box failed: the suggestion will do */ }
+
+        try
+        {
+            writer.SetName(name); // a faulted writer ignores this
+            await writer.DisposeAsync();
+        }
         catch (Exception ex) { status = $"Recording stopped: {ex.Message}"; }
+
+        if (path is not null && File.Exists(path))
+        {
+            var target = UniquePath(Path.GetDirectoryName(path)!, LiveRecording.SuggestFileName(name));
+            try
+            {
+                if (!string.Equals(target, path, StringComparison.Ordinal)) File.Move(path, target);
+                _lastRecordingPath = target;
+                if (announce && status is null) status = $"Recording saved: {Path.GetFileName(target)}";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                status = $"Recording saved as {Path.GetFileName(path)} (couldn't rename: {ex.Message})";
+            }
+        }
         if (status is not null) StatusText = status;
+        ExportCsvCommand.NotifyCanExecuteChanged();
+    }
+
+    private static string UniquePath(string folder, string stem)
+    {
+        var path = Path.Combine(folder, stem + ".psalive");
+        for (var n = 2; File.Exists(path); n++) path = Path.Combine(folder, $"{stem} ({n}).psalive");
+        return path;
     }
 
     [RelayCommand(CanExecute = nameof(IsRecording))]

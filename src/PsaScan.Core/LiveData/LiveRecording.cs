@@ -10,7 +10,8 @@ public record RecordingHeader(string AppVersion, string? Vin, string Adapter, Da
 
 public record Marker(DateTimeOffset Time, string? Note);
 
-public record LiveRecordingFile(RecordingHeader Header, IReadOnlyList<LiveSample> Samples, IReadOnlyList<Marker> Markers, bool WasTruncated);
+public record LiveRecordingFile(RecordingHeader Header, IReadOnlyList<LiveSample> Samples, IReadOnlyList<Marker> Markers, bool WasTruncated,
+    string? Name = null);
 
 /// <summary>
 /// Writes a <c>.psalive</c> JSON Lines file: a header line, then one line per poll cycle and per marker.
@@ -63,6 +64,12 @@ public sealed class LiveRecordingWriter : IAsyncDisposable
 
     public void AddMarker(Marker m) => WriteLine(LiveRecording.MarkerLine(m));
 
+    /// <summary>
+    /// Appends the recording's name (the last name line wins) and flushes. A no-op once the writer has faulted or
+    /// been disposed, so a failing disk cannot make naming throw.
+    /// </summary>
+    public void SetName(string name) => WriteLine(LiveRecording.NameLine(name), flush: true);
+
     private static bool IsIoError(Exception e) => e is IOException or UnauthorizedAccessException or ObjectDisposedException;
 
     private void Tick()
@@ -77,7 +84,7 @@ public sealed class LiveRecordingWriter : IAsyncDisposable
         if (raised is not null) Faulted?.Invoke(raised);
     }
 
-    private void WriteLine(string line)
+    private void WriteLine(string line, bool flush = false)
     {
         Exception? raised = null;
         lock (_gate)
@@ -87,7 +94,7 @@ public sealed class LiveRecordingWriter : IAsyncDisposable
             {
                 _out.WriteLine(line);
                 _dirty = true;
-                if (_clock.GetUtcNow() - _lastFlush >= FlushEvery) FlushLocked();
+                if (flush || _clock.GetUtcNow() - _lastFlush >= FlushEvery) FlushLocked();
             }
             catch (Exception e) when (IsIoError(e)) { raised = SetFault(e); }
         }
@@ -191,6 +198,36 @@ public static class LiveRecording
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
+    internal static string NameLine(string name)
+    {
+        using var ms = new MemoryStream();
+        using (var w = new Utf8JsonWriter(ms))
+        {
+            w.WriteStartObject();
+            w.WriteString("type", "name");
+            w.WriteString("name", name);
+            w.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    private const int MaxFileNameLength = 80;
+
+    /// <summary>
+    /// A file name stem (no extension) for a recording name: <c>\ / : * ? " &lt; &gt; |</c> and control characters are
+    /// removed, the result is trimmed (also of trailing dots) and cut to 80 characters; "recording" if nothing is left.
+    /// </summary>
+    public static string SuggestFileName(string name)
+    {
+        var sb = new StringBuilder();
+        foreach (var c in name ?? "")
+            if (!char.IsControl(c) && "\\/:*?\"<>|".IndexOf(c) < 0) sb.Append(c);
+        var s = sb.ToString().Trim();
+        if (s.Length > MaxFileNameLength) s = s[..MaxFileNameLength];
+        s = s.TrimEnd(' ', '.').TrimStart();
+        return s.Length == 0 ? "recording" : s;
+    }
+
     /// <summary>Reads a recording. A broken last line sets WasTruncated; a broken earlier line or header throws.</summary>
     public static LiveRecordingFile Read(string path)
     {
@@ -212,18 +249,19 @@ public static class LiveRecording
         var samples = new List<LiveSample>();
         var markers = new List<Marker>();
         var truncated = false;
+        string? name = null;
         for (var i = 1; i < count; i++)
         {
             var line = lines[i].TrimEnd('\r');
             if (line.Length == 0) continue;
-            try { ParseLine(line, byId, samples, markers); }
+            try { ParseLine(line, byId, samples, markers, ref name); }
             catch (Exception e) when (e is JsonException or InvalidDataException or KeyNotFoundException or InvalidOperationException or FormatException)
             {
                 if (i == count - 1) { truncated = true; break; }
                 throw new InvalidDataException($"Recording line {i + 1} is not valid.", e);
             }
         }
-        return new LiveRecordingFile(header, samples, markers, truncated);
+        return new LiveRecordingFile(header, samples, markers, truncated, name);
     }
 
     private static RecordingHeader ParseHeader(string line)
@@ -246,7 +284,7 @@ public static class LiveRecording
     private static DateTimeOffset ParseTime(JsonElement e) =>
         DateTimeOffset.Parse(e.GetString()!, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
 
-    private static void ParseLine(string line, Dictionary<string, string?> units, List<LiveSample> samples, List<Marker> markers)
+    private static void ParseLine(string line, Dictionary<string, string?> units, List<LiveSample> samples, List<Marker> markers, ref string? name)
     {
         using var doc = JsonDocument.Parse(line);
         var root = doc.RootElement;
@@ -271,6 +309,9 @@ public static class LiveRecording
             }
             case "marker":
                 markers.Add(new Marker(ParseTime(root.GetProperty("t")), OptStr(root, "note")));
+                break;
+            case "name":
+                name = root.GetProperty("name").GetString();
                 break;
             default:
                 break; // unknown type: forward compatibility

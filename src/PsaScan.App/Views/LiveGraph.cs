@@ -1,0 +1,187 @@
+using System.Collections.Specialized;
+using System.ComponentModel;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Threading;
+using PsaScan.Presentation.LiveData;
+using ScottPlot;
+using ScottPlot.Avalonia;
+using Color = ScottPlot.Color;
+
+namespace PsaScan.App.Views;
+
+/// <summary>
+/// The Live data graph: up to four readings, each with its own Y axis (two left, two right), the last 60 s live or the
+/// whole recording in replay. Drawn with ScottPlot; redraws are coalesced to one per UI pass however many points arrive.
+/// </summary>
+public sealed class LiveGraph : UserControl
+{
+    /// <summary>Line colours, in tick order. Mid-tone, so each reads on both the light and the dark card.</summary>
+    public static readonly IReadOnlyList<string> Palette = new[] { "#3B82F6", "#F28C28", "#14B8A6", "#C060E0" };
+
+    /// <summary>The graph's solid background: white in the light theme, black in the dark one.</summary>
+    public const string BackgroundKey = "SystemControlBackgroundAltHighBrush";
+
+    public static readonly StyledProperty<IEnumerable<LiveReadingRowViewModel>?> SeriesProperty =
+        AvaloniaProperty.Register<LiveGraph, IEnumerable<LiveReadingRowViewModel>?>(nameof(Series));
+
+    public static readonly StyledProperty<ReplayViewModel?> ReplayProperty =
+        AvaloniaProperty.Register<LiveGraph, ReplayViewModel?>(nameof(Replay));
+
+    private readonly AvaPlot _plot = new();
+    private readonly TextBlock _hint;
+    private readonly List<LiveReadingRowViewModel> _watched = new();
+    private INotifyCollectionChanged? _collection;
+    private bool _redrawPosted;
+
+    public LiveGraph()
+    {
+        _plot.UserInputProcessor.Disable(); // a read-out, not a chart editor: no pan/zoom or right-click menu
+        _hint = new TextBlock
+        {
+            Text = "Tick up to 4 readings in the table to graph them.",
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center,
+            Margin = new Thickness(16),
+        };
+        _hint.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable("TextSecondaryBrush"));
+        Content = new Panel { Children = { _plot, _hint } };
+        ActualThemeVariantChanged += (_, _) => ScheduleRedraw();
+        Redraw();
+    }
+
+    public IEnumerable<LiveReadingRowViewModel>? Series
+    {
+        get => GetValue(SeriesProperty);
+        set => SetValue(SeriesProperty, value);
+    }
+
+    /// <summary>Set while a recording is replayed: the X axis then spans the whole recording.</summary>
+    public ReplayViewModel? Replay
+    {
+        get => GetValue(ReplayProperty);
+        set => SetValue(ReplayProperty, value);
+    }
+
+    /// <summary>The readings drawn by the last redraw, in colour order (for tests and the legend).</summary>
+    public IReadOnlyList<string> DrawnSeries { get; private set; } = Array.Empty<string>();
+
+    /// <summary>The ScottPlot plot (for tests and screenshots).</summary>
+    public Plot Plot => _plot.Plot;
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == SeriesProperty)
+        {
+            if (_collection is not null) _collection.CollectionChanged -= OnSeriesChanged;
+            _collection = change.NewValue as INotifyCollectionChanged;
+            if (_collection is not null) _collection.CollectionChanged += OnSeriesChanged;
+            Rewatch();
+        }
+        else if (change.Property == ReplayProperty) ScheduleRedraw();
+    }
+
+    private void OnSeriesChanged(object? sender, NotifyCollectionChangedEventArgs e) => Rewatch();
+
+    private void Rewatch()
+    {
+        foreach (var r in _watched) r.History.Changed -= OnHistoryChanged;
+        _watched.Clear();
+        if (Series is { } series) _watched.AddRange(series.Take(LiveDataViewModel.MaxGraphed));
+        foreach (var r in _watched) r.History.Changed += OnHistoryChanged;
+        ScheduleRedraw();
+    }
+
+    private void OnHistoryChanged(object? sender, EventArgs e) => ScheduleRedraw();
+
+    /// <summary>Many points can arrive at once (replay scrubbing): draw once, after them.</summary>
+    private void ScheduleRedraw()
+    {
+        if (_redrawPosted) return;
+        _redrawPosted = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            _redrawPosted = false;
+            Redraw();
+        }, DispatcherPriority.Background);
+    }
+
+    private static string Shorten(string text) => text.Length <= 40 ? text : text[..38] + "…";
+
+    private Color ThemeColor(string key, string fallback) =>
+        this.TryFindResource(key, ActualThemeVariant, out var r) && r is ISolidColorBrush b
+            ? new Color(b.Color.R, b.Color.G, b.Color.B, b.Color.A)
+            : Color.FromHex(fallback);
+
+    private void Redraw()
+    {
+        var text = ThemeColor("TextSecondaryBrush", "#808080");
+        var grid = ThemeColor("CardStrokeBrush", "#20808080");
+        _plot.Reset();
+        var plot = _plot.Plot;
+        // Opaque: ScottPlot draws over its last frame, so a see-through background would leave ghosts of old lines.
+        var background = ThemeColor(BackgroundKey, "#FFFFFF");
+        plot.FigureBackground.Color = background;
+        plot.DataBackground.Color = background;
+        plot.Axes.Color(text);
+        plot.Grid.MajorLineColor = grid.WithAlpha(Math.Max(grid.A, (byte)40));
+        plot.Axes.Bottom.Label.Text = Replay is null ? "seconds (last 60 s)" : "seconds from start";
+        plot.Axes.Bottom.Label.FontSize = 12;
+
+        var rows = _watched.ToList();
+        var newest = rows.SelectMany(r => r.History.Points).Select(p => p.Time).DefaultIfEmpty().Max();
+        var start = Replay?.Start;
+        var drawn = new List<string>();
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            var colour = Color.FromHex(Palette[i]);
+            var axis = i switch
+            {
+                0 => (ScottPlot.IYAxis)plot.Axes.Left,
+                1 => plot.Axes.Right,
+                2 => plot.Axes.AddLeftAxis(),
+                _ => plot.Axes.AddRightAxis(),
+            };
+            axis.Label.Text = row.Units; // the names are in the legend above the plot
+            axis.Label.ForeColor = colour;
+            axis.Label.FontSize = 12;
+            axis.TickLabelStyle.ForeColor = colour;
+
+            var points = row.History.Points;
+            var xs = points.Select(p => ((p.Time - (start ?? newest)).TotalSeconds)).ToArray();
+            var ys = points.Select(p => p.Value).ToArray();
+            if (xs.Length > 0)
+            {
+                var line = plot.Add.ScatterLine(xs, ys, colour);
+                line.LineWidth = 2;
+                line.LegendText = Shorten(row.Units.Length > 0 ? $"{row.Name} ({row.Units})" : row.Name);
+                line.Axes.YAxis = axis;
+                var (lo, hi) = (ys.Min(), ys.Max());
+                var pad = hi > lo ? (hi - lo) * 0.08 : Math.Max(Math.Abs(hi) * 0.1, 1);
+                plot.Axes.SetLimitsY(lo - pad, hi + pad, axis);
+            }
+            drawn.Add(row.Id);
+        }
+        if (Replay is { } replay) plot.Axes.SetLimitsX(0, Math.Max(1, replay.Duration.TotalSeconds));
+        else plot.Axes.SetLimitsX(-ReadingHistory.LiveWindow.TotalSeconds, 0);
+        if (rows.Count == 0) plot.Axes.Left.Label.Text = "";
+
+        if (rows.Count > 0)
+        {
+            plot.ShowLegend(Alignment.UpperLeft);
+            plot.Legend.BackgroundColor = background.WithAlpha(200);
+            plot.Legend.OutlineColor = grid;
+            plot.Legend.FontColor = ThemeColor("TextPrimaryBrush", "#202020");
+            plot.Legend.FontSize = 12;
+        }
+
+        DrawnSeries = drawn;
+        _hint.IsVisible = rows.Count == 0;
+        _plot.Refresh();
+    }
+}

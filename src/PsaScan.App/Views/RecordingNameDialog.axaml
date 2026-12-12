@@ -1,0 +1,18 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PsaScan.App.Views.RecordingNameDialog"
+        Title="Name the recording"
+        Width="440" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <!-- Shown when a recording stops. Enter = Save (the name as typed), Esc = Cancel (keeps the suggested name). -->
+    <StackPanel Margin="20" Spacing="12">
+        <TextBlock Text="Name this recording" Classes="sectionTitle" Foreground="{DynamicResource TextPrimaryBrush}" />
+        <TextBox x:Name="NameBox" />
+        <TextBlock Classes="statusLine" FontSize="12" Margin="0"
+                   Text="It is saved under this name in the recordings folder. Cancel keeps the suggested name." />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <Button x:Name="OkButton" Content="Save" Classes="accent" MinWidth="80" IsDefault="True" Click="OnOk" />
+            <Button x:Name="CancelButton" Content="Cancel" MinWidth="80" IsCancel="True" Click="OnCancel" />
+        </StackPanel>
+    </StackPanel>
+</Window>

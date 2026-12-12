@@ -124,6 +124,8 @@ public sealed class Rig : IDisposable
     /// <summary>When set, the name box waits for this task before answering.</summary>
     public Task? NameBoxGate { get; set; }
     [ThreadStatic] private static bool _inDispatch;
+    /// <summary>True while the current thread runs work the live view-model dispatched (its "UI thread").</summary>
+    public static bool InDispatch => _inDispatch;
     /// <summary>What the name box answers: null = Cancel. Default: accept the suggestion.</summary>
     public Func<string, string?> NameAnswer { get; set; } = s => s;
     /// <summary>Number of times the live view-model dispatched work to the "UI thread".</summary>
@@ -169,7 +171,7 @@ public sealed class Rig : IDisposable
                 if (NameBoxGate is { } gate) await gate;
                 return NameAnswer(s);
             },
-            a => { Interlocked.Increment(ref _liveDispatches); _inDispatch = true; try { a(); } finally { _inDispatch = false; } },
+            a => { Interlocked.Increment(ref _liveDispatches); var was = _inDispatch; _inDispatch = true; try { a(); } finally { _inDispatch = was; } },
             clock, openRecordingFile);
     }
 

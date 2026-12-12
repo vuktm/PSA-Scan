@@ -1,0 +1,248 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:live="using:PsaScan.Presentation.LiveData"
+             xmlns:core="using:PsaScan.Core.LiveData"
+             xmlns:conv="using:PsaScan.App.Converters"
+             xmlns:views="using:PsaScan.App.Views"
+             x:Class="PsaScan.App.Views.LiveDataPage"
+             x:DataType="live:LiveDataViewModel">
+    <!-- DataContext: LiveDataViewModel (set by MainWindow); each table row: LiveReadingRowViewModel. -->
+    <UserControl.Styles>
+        <Style Selector="TextBlock.columnHeader">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="TextBlock.cell">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+        </Style>
+        <Style Selector="TextBlock.quiet">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="TextBlock.number">
+            <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+        </Style>
+        <!-- A value that is a status ("no answer", "decode error", "wrong model?"), not a number. -->
+        <Style Selector="TextBlock.value.problem">
+            <Setter Property="FontStyle" Value="Italic" />
+            <Setter Property="FontFamily" Value="{x:Static FontFamily.Default}" />
+            <Setter Property="Foreground" Value="{DynamicResource CriticalBrush}" />
+        </Style>
+        <Style Selector="TextBlock.unverified">
+            <Setter Property="Text" Value="⚠" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="ToolTip.Tip" Value="From the public PSA-RE list, not yet checked on your car" />
+        </Style>
+        <Style Selector="Button.tool">
+            <Setter Property="Margin" Value="0,0,8,8" />
+            <Setter Property="MinWidth" Value="84" />
+        </Style>
+        <Style Selector="ListBox#ReadingsTable ListBoxItem">
+            <Setter Property="Padding" Value="8,3" />
+            <Setter Property="MinHeight" Value="30" />
+        </Style>
+    </UserControl.Styles>
+
+    <DockPanel>
+        <TextBlock DockPanel.Dock="Top" Text="Live data" Classes="pageTitle" />
+
+        <!-- ===== Readings and presets ===== -->
+        <WrapPanel DockPanel.Dock="Top">
+            <Button x:Name="AddReadingsButton" Classes="tool" Content="+ Add readings" Click="OnAddReadings"
+                    ToolTip.Tip="Pick readings module by module" />
+            <TextBlock Text="Presets:" VerticalAlignment="Center" Margin="8,0,8,8" Foreground="{DynamicResource TextSecondaryBrush}" />
+            <ItemsControl x:Name="PresetButtons" ItemsSource="{Binding PresetNames}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                        <Button Classes="tool" Content="{Binding}" MinWidth="70"
+                                Command="{Binding $parent[ItemsControl].((live:LiveDataViewModel)DataContext).ApplyPresetCommand}"
+                                CommandParameter="{Binding}" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </WrapPanel>
+
+        <!-- ===== Polling, recording, replay ===== -->
+        <DockPanel DockPanel.Dock="Top">
+            <TextBlock x:Name="RateText" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,8"
+                       FontFamily="{StaticResource MonoFont}" Foreground="{DynamicResource TextSecondaryBrush}"
+                       ToolTip.Tip="Readings received per second"
+                       IsVisible="{Binding IsRunning}"
+                       Text="{Binding ReadingsPerSecond, Converter={x:Static conv:LiveConverters.Rate}}" />
+            <WrapPanel>
+                <Button x:Name="StartButton" Classes="tool accent" Content="▶ Start" Command="{Binding StartCommand}"
+                        ToolTip.Tip="Start reading the values from the car" />
+                <Button x:Name="StopButton" Classes="tool" Content="■ Stop" Command="{Binding StopCommand}" />
+                <Button x:Name="RecordButton" Classes="tool" Command="{Binding ToggleRecordCommand}"
+                        ToolTip.Tip="Record the values to a file you can replay or open in Excel"
+                        Content="{Binding IsRecording, Converter={x:Static conv:LiveConverters.RecordLabel}}" />
+                <Border x:Name="RecChip" Classes="chip" Margin="0,0,8,8" Padding="10,4"
+                        Background="{DynamicResource ChipCriticalBackgroundBrush}" IsVisible="{Binding IsRecording}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Ellipse Width="9" Height="9" Fill="{DynamicResource CriticalBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="REC" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                        <TextBlock FontFamily="{StaticResource MonoFont}" Foreground="{DynamicResource TextPrimaryBrush}"
+                                   Text="{Binding RecordingElapsed, Converter={x:Static conv:LiveConverters.Elapsed}}" />
+                    </StackPanel>
+                </Border>
+                <Button x:Name="MarkButton" Classes="tool" Content="⚑ Mark" Command="{Binding MarkCommand}"
+                        ToolTip.Tip="Put a marker in the recording here (or press M)" />
+                <Button x:Name="ReplayButton" Classes="tool" Content="Replay…" Command="{Binding OpenReplayCommand}"
+                        ToolTip.Tip="Open a recording (.psalive) and play it back here; no car needed" />
+                <Button x:Name="ExportButton" Classes="tool" Content="Export CSV" Command="{Binding ExportCsvCommand}"
+                        ToolTip.Tip="Save the recording as a CSV file for Excel" />
+            </WrapPanel>
+        </DockPanel>
+
+        <!-- ===== Engine model picker ===== -->
+        <Border x:Name="ModelBanner" DockPanel.Dock="Top" Margin="0,0,0,8" Padding="12,8" CornerRadius="6"
+                Background="{DynamicResource ChipCautionBackgroundBrush}" IsVisible="{Binding NeedsModelChoice}">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="Wrap" MaxWidth="420"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           Text="PSA Scan couldn't tell which engine ECU this car has. Which one is it?" />
+                <ItemsControl ItemsSource="{Binding ModelChoices}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <Button Content="{Binding}" Margin="0,2,8,2"
+                                    Command="{Binding $parent[ItemsControl].((live:LiveDataViewModel)DataContext).ChooseModelCommand}"
+                                    CommandParameter="{Binding}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </DockPanel>
+        </Border>
+
+        <!-- ===== Status and legend ===== -->
+        <StackPanel DockPanel.Dock="Bottom">
+            <TextBlock x:Name="StatusText" Classes="statusLine" Text="{Binding StatusText}" />
+            <TextBlock Classes="statusLine" FontSize="12" Margin="0,2,0,0"
+                       Text="⚠ = from the public PSA-RE list, not yet checked on your car. Right-click a reading to mark it as checked. Tick up to 4 readings to graph them." />
+        </StackPanel>
+
+        <!-- ===== Replay bar ===== -->
+        <Border x:Name="ReplayBar" DockPanel.Dock="Bottom" Margin="0,8,0,0" Padding="12,8" CornerRadius="6"
+                Background="{DynamicResource ChipNeutralBackgroundBrush}"
+                BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="1"
+                IsVisible="{Binding Replay, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top">
+                    <Button x:Name="CloseReplayButton" DockPanel.Dock="Right" Content="Close replay" Margin="8,0,0,0"
+                            Command="{Binding CloseReplayCommand}" />
+                    <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               Text="{Binding Replay, Converter={x:Static conv:LiveConverters.ReplayTitle}}" />
+                </DockPanel>
+                <DockPanel x:Name="ReplayControls" DataContext="{Binding Replay}" x:DataType="live:ReplayViewModel" Margin="0,6,0,0">
+                    <ItemsControl x:Name="MarkerList" DockPanel.Dock="Bottom" ItemsSource="{Binding Markers}" Margin="0,4,0,0">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="core:Marker">
+                                <Button Margin="0,2,6,2" Padding="8,2" FontSize="12" ToolTip.Tip="Jump to this marker"
+                                        Content="{Binding Converter={x:Static conv:LiveConverters.MarkerLabel}}"
+                                        Command="{Binding $parent[ItemsControl].((live:ReplayViewModel)DataContext).JumpToMarkerCommand}"
+                                        CommandParameter="{Binding}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button x:Name="PlayButton" DockPanel.Dock="Left" MinWidth="90" Command="{Binding TogglePlayCommand}"
+                            Content="{Binding IsPlaying, Converter={x:Static conv:LiveConverters.PlayLabel}}" />
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                        <TextBlock FontFamily="{StaticResource MonoFont}" Foreground="{DynamicResource TextPrimaryBrush}"
+                                   Text="{Binding PositionTime, Converter={x:Static conv:LiveConverters.Elapsed}}" />
+                        <TextBlock Text=" / " Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <TextBlock FontFamily="{StaticResource MonoFont}" Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Text="{Binding Duration, Converter={x:Static conv:LiveConverters.Elapsed}}" />
+                    </StackPanel>
+                    <Slider x:Name="ReplaySlider" Minimum="0" Maximum="1" Margin="12,0,0,0" VerticalAlignment="Center"
+                            Value="{Binding Position, Mode=TwoWay}" />
+                </DockPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- ===== Table | graph ===== -->
+        <Grid ColumnDefinitions="*,8,*" Margin="0,4,0,0">
+            <DockPanel Grid.Column="0">
+                <Grid DockPanel.Dock="Top" ColumnDefinitions="42,*,22,110,58,58,100" Margin="8,0,8,4">
+                    <TextBlock Grid.Column="0" Text="Graph" Classes="columnHeader" FontSize="10" />
+                    <TextBlock Grid.Column="1" Text="Reading" Classes="columnHeader" />
+                    <TextBlock Grid.Column="3" Text="Value" Classes="columnHeader" HorizontalAlignment="Right" />
+                    <TextBlock Grid.Column="4" Text="Min" Classes="columnHeader" HorizontalAlignment="Right" />
+                    <TextBlock Grid.Column="5" Text="Max" Classes="columnHeader" HorizontalAlignment="Right" />
+                    <TextBlock Grid.Column="6" Text="Module" Classes="columnHeader" Margin="12,0,0,0" />
+                </Grid>
+                <Grid>
+                    <TextBlock x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center"
+                               TextAlignment="Center" TextWrapping="Wrap" Margin="24"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               IsVisible="{Binding Rows.Count, Converter={x:Static conv:DisplayConverters.IsZero}}"
+                               Text="Pick a preset or press + Add readings. Then connect to the car (or the demo) on the Vehicle page and press Start." />
+                    <ListBox x:Name="ReadingsTable" ItemsSource="{Binding Rows}" Background="Transparent">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="live:LiveReadingRowViewModel">
+                                <Border x:Name="ReadingRow" Background="Transparent">
+                                    <Border.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Mark as checked on my car" IsVisible="{Binding IsUnverified}" Click="OnMarkChecked" />
+                                            <MenuItem Header="Mark as not checked" IsVisible="{Binding IsChecked}" Click="OnMarkChecked" />
+                                            <MenuItem Header="Remove" Click="OnRemoveRow" />
+                                        </ContextMenu>
+                                    </Border.ContextMenu>
+                                    <Grid ColumnDefinitions="42,*,22,110,58,58,100">
+                                        <CheckBox x:Name="GraphTick" Grid.Column="0" MinWidth="0" Padding="0" VerticalAlignment="Center"
+                                                  ToolTip.Tip="Show on the graph (up to 4)"
+                                                  IsChecked="{Binding IsGraphed, Mode=OneWay}" Click="OnGraphTick" />
+                                        <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Name}" ToolTip.Tip="{Binding Name}"
+                                                   TextWrapping="Wrap" MaxLines="2" Margin="0,0,4,0" />
+                                        <TextBlock x:Name="UnverifiedMark" Grid.Column="2" Classes="unverified" IsVisible="{Binding IsUnverified}" />
+                                        <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4">
+                                            <TextBlock x:Name="ValueText" Classes="cell number value" FontWeight="SemiBold"
+                                                       Classes.problem="{Binding Status, Converter={x:Static conv:LiveConverters.IsProblem}}"
+                                                       Text="{Binding ValueText}" />
+                                            <TextBlock Classes="cell quiet" Text="{Binding Units}"
+                                                       IsVisible="{Binding Status, Converter={x:Static conv:LiveConverters.IsNotProblem}}" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="4" Classes="cell number quiet"
+                                                   Text="{Binding Min, Converter={x:Static conv:LiveConverters.Number}}" />
+                                        <TextBlock Grid.Column="5" Classes="cell number quiet"
+                                                   Text="{Binding Max, Converter={x:Static conv:LiveConverters.Number}}" />
+                                        <TextBlock Grid.Column="6" Classes="cell quiet" Margin="12,0,0,0" Text="{Binding ModuleName}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </DockPanel>
+
+            <GridSplitter Grid.Column="1" Background="Transparent" ResizeDirection="Columns" />
+
+            <Border Grid.Column="2" CornerRadius="6" BorderThickness="1" Padding="4" ClipToBounds="True"
+                    Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+                    BorderBrush="{DynamicResource CardStrokeBrush}">
+                <views:LiveGraph x:Name="Graph" Series="{Binding GraphedRows}" Replay="{Binding Replay}" />
+            </Border>
+        </Grid>
+    </DockPanel>
+</UserControl>

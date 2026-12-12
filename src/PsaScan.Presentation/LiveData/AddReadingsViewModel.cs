@@ -8,8 +8,9 @@ namespace PsaScan.Presentation.LiveData;
 /// <summary>A reading offered in the Add readings dialog.</summary>
 public partial class AddReadingItem : ObservableObject
 {
-    public AddReadingItem(string id, string name, string group, bool isUnverified, bool alreadyAdded)
+    public AddReadingItem(string id, string name, string group, bool isUnverified, bool alreadyAdded, bool isRaw = false)
     {
+        IsRaw = isRaw;
         Id = id;
         Name = name;
         Group = group;
@@ -22,6 +23,9 @@ public partial class AddReadingItem : ObservableObject
     public string Group { get; }
     public bool IsUnverified { get; }
     public bool AlreadyAdded { get; }
+
+    /// <summary>Only raw bytes or text (no number or named value): hidden unless "Show raw values" is ticked.</summary>
+    public bool IsRaw { get; }
 
     [ObservableProperty] private bool isSelected;
 }
@@ -70,21 +74,27 @@ public partial class AddReadingsViewModel : ObservableObject
                     note = $"This module may be {string.Join(" or ", models)}; the {model} readings are listed.";
             }
             var readings = catalog.For(id, model)
-                .Select(d => new AddReadingItem(d.Id, d.Name, d.Group, !d.Verified && !isChecked(d.Id), isAdded(d.Id)))
+                .Select(d => new AddReadingItem(d.Id, d.Name, d.Group, !d.Verified && !isChecked(d.Id), isAdded(d.Id), IsRawReading(d)))
                 .ToList();
             if (readings.Count > 0) result.Add(new AddReadingsModule(id, name, model, readings, note));
         }
         return new AddReadingsViewModel(result);
     }
 
+    /// <summary>Bytes or text only: nothing a car owner can read without knowing the format (ruling R3).</summary>
+    private static bool IsRawReading(ReadingDefinition d) =>
+        d.Params.Count > 0 && d.Params.All(p => p.Type is ParamType.Bytes or ParamType.Str);
+
     public IReadOnlyList<AddReadingsModule> Modules { get; }
     public ObservableCollection<AddReadingItem> VisibleReadings { get; } = new();
 
     [ObservableProperty] private AddReadingsModule? selectedModule;
     [ObservableProperty] private string searchText = "";
+    [ObservableProperty] private bool showRawValues;
 
     partial void OnSelectedModuleChanged(AddReadingsModule? value) => Refresh();
     partial void OnSearchTextChanged(string value) => Refresh();
+    partial void OnShowRawValuesChanged(bool value) => Refresh();
 
     /// <summary>Ticked readings across all modules, in module order.</summary>
     public IReadOnlyList<string> SelectedIds =>
@@ -96,7 +106,7 @@ public partial class AddReadingsViewModel : ObservableObject
         if (SelectedModule is null) return;
         var words = (SearchText ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
         foreach (var r in SelectedModule.Readings)
-            if (words.All(w => r.Name.Contains(w, StringComparison.OrdinalIgnoreCase) || r.Group.Contains(w, StringComparison.OrdinalIgnoreCase)))
+            if ((ShowRawValues || !r.IsRaw) && words.All(w => r.Name.Contains(w, StringComparison.OrdinalIgnoreCase) || r.Group.Contains(w, StringComparison.OrdinalIgnoreCase)))
                 VisibleReadings.Add(r);
     }
 }

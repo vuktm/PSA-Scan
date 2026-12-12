@@ -800,6 +800,41 @@ public class LiveDataViewModelTests
     }
 
     [Fact]
+    public async Task Fault_path_runs_the_whole_stop_inside_dispatch()
+    {
+        var clock = new ManualClock();
+        using var rig = LiveRig(clock, openRecordingFile: _ => new DiskFullStream());
+        var vm = rig.LiveData;
+        await ConnectAsync(rig);
+        await vm.ApplyPresetCommand.ExecuteAsync("Basics");
+        await vm.StartCommand.ExecuteAsync(null);
+        await vm.ToggleRecordCommand.ExecuteAsync(null);
+        vm.IsRecording.Should().BeTrue();
+
+        var changes = new List<(string Name, bool InDispatch)>();
+        var watched = new[] { nameof(vm.IsRecording), nameof(vm.IsEndingRecording), nameof(vm.StatusText) };
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (watched.Contains(e.PropertyName)) lock (changes) changes.Add((e.PropertyName!, Rig.InDispatch));
+        };
+
+        var box = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.NameBoxGate = box.Task; // the name box stays open for a while, so the stop finishes after an await
+        clock.Advance(TimeSpan.FromSeconds(2)); // the next flush fails on the poller / timer thread
+
+        await Eventually(() => rig.NameSuggestions.Count == 1 && !vm.IsRecording, "the fault asks for the name");
+        box.SetResult(); // answered from another thread than the one that asked
+        await Eventually(() => !vm.IsEndingRecording, "the recording is closed");
+        await Task.Delay(50);
+        List<(string Name, bool InDispatch)> seen;
+        lock (changes) seen = changes.ToList();
+        seen.Select(c => c.Name).Should().Contain(new[] { nameof(vm.IsRecording), nameof(vm.IsEndingRecording) });
+        seen.Should().OnlyContain(c => c.InDispatch, "bound properties change only on the UI thread: {0}",
+            string.Join(", ", seen.Select(c => $"{c.Name}:{c.InDispatch}")));
+        await vm.StopCommand.ExecuteAsync(null);
+    }
+
+    [Fact]
     public async Task Crash_before_stop_leaves_timestamp_file_replayable()
     {
         var clock = new ManualClock();

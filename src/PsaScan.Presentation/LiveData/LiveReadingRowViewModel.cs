@@ -24,6 +24,7 @@ public sealed class ReadingHistory
 
     internal void Add(DateTimeOffset time, double value)
     {
+        _prefixOf = null;
         _points.Add(new HistoryPoint(time, value));
         if (_window is { } w)
         {
@@ -36,8 +37,30 @@ public sealed class ReadingHistory
 
     internal void Set(IEnumerable<HistoryPoint> points)
     {
+        _prefixOf = null;
         _points.Clear();
         _points.AddRange(points);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>The list this history was last set to a prefix of (replay), so moving on only adds or trims the difference.</summary>
+    private List<HistoryPoint>? _prefixOf;
+
+    /// <summary>Replay: shows the first <paramref name="count"/> points of <paramref name="source"/>. No event if nothing changed.</summary>
+    internal void SetPrefix(List<HistoryPoint> source, int count)
+    {
+        if (ReferenceEquals(_prefixOf, source))
+        {
+            if (count == _points.Count) return;
+            if (count > _points.Count) _points.AddRange(source.GetRange(_points.Count, count - _points.Count));
+            else _points.RemoveRange(count, _points.Count - count);
+        }
+        else
+        {
+            _points.Clear();
+            _points.AddRange(source.GetRange(0, count));
+            _prefixOf = source;
+        }
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -116,8 +139,9 @@ public partial class LiveReadingRowViewModel : ObservableObject
 
     public static string Format(DecodedValue v) => v.Status switch
     {
+        ValueStatus.Ok when v.Text is not null => v.Text, // enum / bool names ("Active"), raw text or bytes
         ValueStatus.Ok when v.Number is double d => d.ToString("0.##", CultureInfo.CurrentCulture),
-        ValueStatus.Ok => v.Text ?? NoValue,
+        ValueStatus.Ok => NoValue,
         ValueStatus.NoAnswer => "no answer",
         ValueStatus.WrongModel => "wrong model?",
         _ => "decode error",

@@ -56,6 +56,7 @@ public sealed partial class LiveDataViewModel
         return path;
     }
 
+    /// <summary>Runs inside dispatch (see the Faulted handler): the whole stop starts on the UI thread.</summary>
     private void OnRecordingFault(LiveRecordingWriter writer, Exception ex)
     {
         if (ReferenceEquals(Volatile.Read(ref _writer), writer)) _ = StopRecordingAsync(announce: false);
@@ -74,7 +75,7 @@ public sealed partial class LiveDataViewModel
         if (writer is null) return;
         IsEndingRecording = true; // Record stays off until the name box, closing and renaming are done
         try { await EndRecordingAsync(writer, _lastRecordingPath, announce); }
-        finally { IsEndingRecording = false; }
+        finally { OnUi(() => IsEndingRecording = false); }
     }
 
     private async Task EndRecordingAsync(LiveRecordingWriter writer, string? path, bool announce)
@@ -110,8 +111,21 @@ public sealed partial class LiveDataViewModel
                 status = $"Recording saved as {Path.GetFileName(path)} (couldn't rename: {ex.Message})";
             }
         }
-        if (status is not null) StatusText = status;
-        ExportCsvCommand.NotifyCanExecuteChanged();
+        OnUi(() =>
+        {
+            if (status is not null) StatusText = status;
+            ExportCsvCommand.NotifyCanExecuteChanged();
+        });
+    }
+
+    /// <summary>
+    /// Bound state changes after an await go through dispatch: on the fault path (started on the poller or flush-timer
+    /// thread) the continuation after the name box may run on any thread. On the UI thread dispatch runs it at once.
+    /// </summary>
+    private void OnUi(Action action)
+    {
+        try { _dispatch(action); }
+        catch (Exception) { /* the UI is gone: nothing left to show */ }
     }
 
     /// <summary>Runs the name box on the UI thread (the fault and adapter-loss paths start on other threads).</summary>

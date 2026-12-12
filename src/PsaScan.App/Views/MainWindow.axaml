@@ -90,6 +90,10 @@
                        IsVisible="{Binding SelectedNav.Title, Converter={x:Static ObjectConverters.Equal}, ConverterParameter=Faults}">
                     <views:FaultsPage DataContext="{Binding Faults}" />
                 </Panel>
+                <Panel x:Name="LiveDataPage"
+                       IsVisible="{Binding SelectedNav.Title, Converter={x:Static ObjectConverters.Equal}, ConverterParameter=Live data}">
+                    <views:LiveDataPage x:Name="LiveView" DataContext="{Binding LiveData}" />
+                </Panel>
                 <Panel x:Name="DocsPage"
                        IsVisible="{Binding SelectedNav.Title, Converter={x:Static ObjectConverters.Equal}, ConverterParameter=Docs}">
                     <views:DocsPage x:Name="DocsView" DataContext="{Binding Docs}" />

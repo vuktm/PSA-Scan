@@ -13,10 +13,27 @@ public sealed partial class ReplayViewModel : ObservableObject, IDisposable
     private static readonly TimeSpan PlayTick = TimeSpan.FromMilliseconds(200);
 
     private readonly IReadOnlyList<LiveReadingRowViewModel> _rows;
-    private readonly List<(DateTimeOffset Time, List<LiveSample> Samples)> _cycles;
+    private readonly DateTimeOffset[] _cycleTimes;
+    private readonly Dictionary<string, Track> _tracks = new(StringComparer.Ordinal);
     private readonly TimeProvider _clock;
     private readonly Action<Action> _dispatch;
     private ITimer? _timer;
+
+    /// <summary>
+    /// One reading's samples, indexed once so that a position change is a few binary searches per row
+    /// (a 30-minute recording of 60 readings scrubs smoothly).
+    /// </summary>
+    private sealed class Track
+    {
+        /// <summary>Cycle index of each sample, ascending; <see cref="Values"/> in the same order.</summary>
+        public readonly List<int> SampleCycles = new();
+        public readonly List<DecodedValue> Values = new();
+        /// <summary>Cycle index of each numeric value; <see cref="Points"/>, <see cref="MinUpTo"/>, <see cref="MaxUpTo"/> in the same order.</summary>
+        public readonly List<int> PointCycles = new();
+        public readonly List<HistoryPoint> Points = new();
+        public readonly List<double> MinUpTo = new();
+        public readonly List<double> MaxUpTo = new();
+    }
 
     public ReplayViewModel(string path, LiveRecordingFile file, IReadOnlyList<LiveReadingRowViewModel> rows,
         TimeProvider clock, Action<Action> dispatch)
@@ -26,9 +43,25 @@ public sealed partial class ReplayViewModel : ObservableObject, IDisposable
         _rows = rows;
         _clock = clock;
         _dispatch = dispatch;
-        _cycles = file.Samples.GroupBy(s => s.Time).OrderBy(g => g.Key).Select(g => (g.Key, g.ToList())).ToList();
-        Start = _cycles.Count > 0 ? _cycles[0].Time : file.Header.Start;
-        End = _cycles.Count > 0 ? _cycles[^1].Time : Start;
+        var cycles = file.Samples.GroupBy(s => s.Time).OrderBy(g => g.Key).ToList();
+        _cycleTimes = cycles.Select(g => g.Key).ToArray();
+        for (var c = 0; c < cycles.Count; c++)
+        {
+            foreach (var s in cycles[c])
+            {
+                if (!_tracks.TryGetValue(s.ReadingId, out var t)) _tracks[s.ReadingId] = t = new Track();
+                t.SampleCycles.Add(c);
+                t.Values.Add(s.Value);
+                if (s.Value is not { Status: ValueStatus.Ok, Number: double d }) continue;
+                var n = t.Points.Count;
+                t.PointCycles.Add(c);
+                t.Points.Add(new HistoryPoint(cycles[c].Key, d));
+                t.MinUpTo.Add(n == 0 ? d : Math.Min(t.MinUpTo[n - 1], d));
+                t.MaxUpTo.Add(n == 0 ? d : Math.Max(t.MaxUpTo[n - 1], d));
+            }
+        }
+        Start = _cycleTimes.Length > 0 ? _cycleTimes[0] : file.Header.Start;
+        End = _cycleTimes.Length > 0 ? _cycleTimes[^1] : Start;
         Markers = file.Markers.OrderBy(m => m.Time).ToList();
         Apply();
     }
@@ -96,30 +129,46 @@ public sealed partial class ReplayViewModel : ObservableObject, IDisposable
     {
         var at = Start + Duration * Position;
         PositionTime = at - Start;
-        var latest = new Dictionary<string, LiveSample>(StringComparer.Ordinal);
-        var range = new Dictionary<string, (double Min, double Max)>(StringComparer.Ordinal);
-        var history = new Dictionary<string, List<HistoryPoint>>(StringComparer.Ordinal);
-
-        foreach (var (time, samples) in _cycles)
-        {
-            if (time > at) break;
-            foreach (var s in samples)
-            {
-                latest[s.ReadingId] = s;
-                if (s.Value is not { Status: ValueStatus.Ok, Number: double d }) continue;
-                range[s.ReadingId] = range.TryGetValue(s.ReadingId, out var r) ? (Math.Min(r.Min, d), Math.Max(r.Max, d)) : (d, d);
-                if (!history.TryGetValue(s.ReadingId, out var h)) history[s.ReadingId] = h = new();
-                h.Add(new HistoryPoint(time, d));
-            }
-        }
+        var cycle = LastAtOrBefore(_cycleTimes, at); // -1 = before the first cycle
 
         foreach (var row in _rows)
         {
-            if (!latest.TryGetValue(row.Id, out var s)) { row.Reset(); continue; }
-            var has = range.TryGetValue(row.Id, out var r);
-            row.Show(s.Value, has ? r.Min : null, has ? r.Max : null);
-            row.History.Set(history.TryGetValue(row.Id, out var h) ? h : new List<HistoryPoint>());
+            var shown = _tracks.TryGetValue(row.Id, out var t) ? CountUpTo(t.SampleCycles, cycle) : 0;
+            if (t is null || shown == 0)
+            {
+                row.Reset();
+                continue;
+            }
+            var points = CountUpTo(t.PointCycles, cycle);
+            row.Show(t.Values[shown - 1], points > 0 ? t.MinUpTo[points - 1] : null, points > 0 ? t.MaxUpTo[points - 1] : null);
+            row.History.SetPrefix(t.Points, points);
         }
+    }
+
+    /// <summary>Index of the last time at or before <paramref name="at"/>, or -1.</summary>
+    private static int LastAtOrBefore(DateTimeOffset[] times, DateTimeOffset at)
+    {
+        int lo = 0, hi = times.Length; // first index with time > at
+        while (lo < hi)
+        {
+            var mid = (lo + hi) >>> 1;
+            if (times[mid] <= at) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo - 1;
+    }
+
+    /// <summary>How many of the ascending <paramref name="cycles"/> are at or before <paramref name="cycle"/>.</summary>
+    private static int CountUpTo(List<int> cycles, int cycle)
+    {
+        int lo = 0, hi = cycles.Count;
+        while (lo < hi)
+        {
+            var mid = (lo + hi) >>> 1;
+            if (cycles[mid] <= cycle) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
     }
 
     public void Dispose() => Pause();

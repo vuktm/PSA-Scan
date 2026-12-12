@@ -1,10 +1,12 @@
 using System.Diagnostics;
 using Avalonia.Controls;
+using Avalonia.Platform.Storage;
 using PsaScan.App.Views;
+using PsaScan.Presentation.LiveData;
 
 namespace PsaScan.App.Services;
 
-/// <summary>Shows the Yes/No confirmation and error boxes, over the main window when it is open.</summary>
+/// <summary>Shows the app's boxes and dialogs (Yes/No, errors, Add readings, recording name, replay picker), over the main window when it is open.</summary>
 public sealed class DialogService
 {
     private readonly Func<Window?> _owner;
@@ -45,17 +47,52 @@ public sealed class DialogService
         }
     }
 
-    private async Task<bool> ShowDialogAsync(ConfirmDialog dialog)
+    /// <summary>The Add readings dialog. True = Add (the picks are in <paramref name="vm"/>.SelectedIds).</summary>
+    public async Task<bool> ShowAddReadingsAsync(AddReadingsViewModel vm)
     {
-        var owner = _owner();
-        if (owner is { IsVisible: true })
-            return await dialog.ShowDialog<bool>(owner);
+        var dialog = new AddReadingsDialog(vm);
+        return await ShowAsync(dialog, () => dialog.ShowDialog<bool>(_owner()!), () => false);
+    }
 
-        // No main window yet (e.g. a startup failure): show it on its own and wait for it to close.
+    /// <summary>The name box shown when a recording stops: the name typed, or null (Cancel keeps the suggestion).</summary>
+    public async Task<string?> AskRecordingNameAsync(string suggestion)
+    {
+        var dialog = new RecordingNameDialog(suggestion);
+        return await ShowAsync(dialog, () => dialog.ShowDialog<string?>(_owner()!), () => dialog.Result);
+    }
+
+    /// <summary>Asks for a recording to replay, starting in <paramref name="folder"/>. Null = cancelled.</summary>
+    public async Task<string?> PickRecordingAsync(string folder)
+    {
+        var top = _owner() ?? throw new InvalidOperationException("The main window is not open.");
+        Directory.CreateDirectory(folder);
+        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Replay a recording",
+            AllowMultiple = false,
+            SuggestedStartLocation = await top.StorageProvider.TryGetFolderFromPathAsync(folder),
+            FileTypeFilter = new[]
+            {
+                new FilePickerFileType("PSA Scan recordings") { Patterns = new[] { "*.psalive" } },
+                new FilePickerFileType("All files") { Patterns = new[] { "*" } },
+            },
+        });
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+    }
+
+    private Task<bool> ShowDialogAsync(ConfirmDialog dialog) =>
+        ShowAsync(dialog, () => dialog.ShowDialog<bool>(_owner()!), () => dialog.Result);
+
+    /// <summary>Modal over the main window; with no main window yet (e.g. a startup failure), on its own until closed.</summary>
+    private async Task<T> ShowAsync<T>(Window dialog, Func<Task<T>> modal, Func<T> resultOnceClosed)
+    {
+        if (_owner() is { IsVisible: true })
+            return await modal();
+
         var closed = new TaskCompletionSource();
         dialog.Closed += (_, _) => closed.TrySetResult();
         dialog.Show();
         await closed.Task;
-        return dialog.Result;
+        return resultOnceClosed();
     }
 }

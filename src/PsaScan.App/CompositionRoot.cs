@@ -22,9 +22,14 @@ public static class CompositionRoot
     public static string DefaultUserFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PSA Scan");
 
+    /// <summary>Where recordings go inside a user folder.</summary>
+    public static string RecordingsFolder(string userFolder) => Path.Combine(userFolder, "recordings");
+
     /// <summary>Builds the shell view-model. Throws if the data files cannot be loaded.</summary>
     /// <param name="userFolder">Settings (settings.json) and recordings/ go here; default <see cref="DefaultUserFolder"/>. Tests pass a temp folder.</param>
     /// <param name="pickRecording">Asks for a .psalive file to replay; default: none (returns null).</param>
+    /// <param name="askRecordingName">The name box shown when a recording stops (gets the suggestion; null = Cancel,
+    /// which keeps the suggestion); default: the suggestion, without asking.</param>
     public static ShellViewModel Build(
         string dataRoot,
         IFileSaver saver,
@@ -33,7 +38,8 @@ public static class CompositionRoot
         Func<IEnumerable<string>> listPorts,
         Func<ConnectionSettings, IDiagnosticChannel>? channelFactory = null,
         string? userFolder = null,
-        Func<Task<string?>>? pickRecording = null)
+        Func<Task<string?>>? pickRecording = null,
+        Func<string, Task<string?>>? askRecordingName = null)
     {
         var database = VehicleDatabase.LoadFrom(dataRoot);
         var catalog = DtcCatalog.LoadFolder(Path.Combine(dataRoot, "dtc"));
@@ -53,8 +59,8 @@ public static class CompositionRoot
         var user = userFolder ?? DefaultUserFolder;
         var live = new LiveDataViewModel(connection, readings, new UserSettingsStore(user),
             LivePresets.Load(Path.Combine(liveVehicle, "live-presets.json")), EcuSupplierMap.Load(liveVehicle),
-            Path.Combine(user, "recordings"), saver, pickRecording ?? (() => Task.FromResult<string?>(null)),
-            suggestion => Task.FromResult<string?>(suggestion), // until the name box (Task 10)
+            RecordingsFolder(user), saver, pickRecording ?? (() => Task.FromResult<string?>(null)),
+            askRecordingName ?? (suggestion => Task.FromResult<string?>(suggestion)),
             dispatch);
         return new ShellViewModel(connection, faults, logVm, docs, live);
     }

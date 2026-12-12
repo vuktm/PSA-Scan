@@ -177,6 +177,14 @@ detected model are left out.
   markers (time + optional note). Raw bytes mean a later scaling fix can re-decode old recordings.
 - Written incrementally (append + flush at least once a second) so a crash or unplug loses at most
   the last second; the file is valid to replay even if never closed properly.
+- **Naming (Alan's decision):** when Alan presses **Stop**, a box asks for the recording's name,
+  pre-filled with a suggested name built from the **car** and the **preset or main reading**:
+  `C4 Picasso – DPF check`, `C4 Picasso – Injectors check`, `C4 Picasso – Basics`, or for a custom
+  pick `C4 Picasso – Rail pressure + 3 more` (first reading added). Car = the vehicle profile's short
+  name (VIN-matched). Enter accepts; Cancel keeps the suggested name. The name is stored in the file
+  (a `{"type":"name"}` line appended on stop) and the file is renamed to the name (unsafe characters
+  removed, ` (2)`, ` (3)` added on a clash). Until Stop, the file uses its timestamp name, so a crash
+  still leaves a replayable file. Replay and History show the name.
 - **⚑ Mark** button (and the M key) adds a marker while recording.
 - **Replay** opens a file into the same page: table + graph driven by a time slider and play/pause,
   marker list to jump to. No car needed.

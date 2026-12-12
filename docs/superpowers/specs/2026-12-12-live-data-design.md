@@ -49,6 +49,7 @@ list, marked"** and then **"bundle in our repo"**:
 - A converter script that turns pinned PSA-RE data into PSA Scan's own JSON reading files.
 - Standard OBD mode 01 readings authored by us from the public SAE J1979 PID table.
 - "Checked" ticks so Alan can confirm readings against his Launch tool.
+- Fuel rail pressure available live (standard PID) and a listen mode to capture what the Launch tool asks.
 - Works on Windows, Linux and macOS (Avalonia), with the ELM327 path and the simulator.
 
 **Non-goals (this build)**
@@ -70,6 +71,7 @@ list, marked"** and then **"bundle in our repo"**:
 - C# 12 / .NET 8; Core / Presentation / App layering; Avalonia 11.3.x with compiled bindings; xUnit +
   FluentAssertions 7.2.0; tests run on Ubuntu and Windows in CI.
 - No Citroën/PSA manuals, Diagbox files or forum dumps in the repo. PSA-RE data is allowed (section 2).
+- Listen mode sends no diagnostic requests at all (adapter AT commands only).
 - Allowed requests while live data runs: UDS `10 03`, `3E 00`/`3E 80`, `22 xx xx`; KWP `10 C0`,
   `3E`, `21 xx`; OBD `01 xx` on 7E0/7E8 (engine). Nothing else.
 - Existing ELM327 transport rules (R6 parsing, R9 flow control, resync after timeout) apply unchanged.
@@ -114,10 +116,18 @@ list, marked"** and then **"bundle in our repo"**:
 - Writes `data/third-party/psa-re/LICENCE`, a `NOTICE.md` (what was taken, the commit, the date) and a
   credit line in the README.
 - Multiplexed records (`mux_selector`) are skipped in this build and listed in the converter's summary.
-  On EDC17C10_BR2 this means LID 0x87 (keyed by a fault code, so it looks like per-fault snapshot
-  data, not live values). Consequence: **rail pressure** comes from the standard OBD PID (0x22/0x23
-  fuel rail pressure) when the ECU supports it; otherwise it is not offered in this build. DPF
-  differential pressure, soot, regen data (CB) and injector corrections (C9) are unaffected.
+  On EDC17C10_BR2 this means LID 0x87, which is a per-fault snapshot (it includes "vehicle mileage
+  when the fault appeared"), not live data. DPF differential pressure, soot, regen data (CB) and
+  injector corrections (C9) are unaffected.
+
+**Fuel rail pressure must be live (Alan's requirement).** PSA-RE has no live rail pressure for
+EDC17C10_BR2, EDC17C10 or HDI_SID807(_BR2). Alan chose **both** of these routes:
+1. Standard OBD PIDs in `mode01.json`: 0x22 (rail pressure relative to manifold), 0x23 (rail gauge
+   pressure, the usual diesel one) and 0x59 (absolute rail pressure). Whichever the ECU reports as
+   supported is shown; the Injectors and Basics presets include the first supported one.
+2. **Listen mode** (section 6.6), so Alan can capture the request his Launch tool uses for rail
+   pressure (and any other reading missing from the public list). A reading found this way is added
+   to our data by hand as `source: "Alan's car (Launch capture <date>)"`.
 
 **Standard readings** `data/obd/mode01.json`: written by us from the public J1979 table, same record
 shape with `service: obd01`, `verified: true` for the formula (support is checked at run time with
@@ -206,6 +216,23 @@ detected model are left out.
 - Recordings and the existing scan report list which readings are checked, so Alan can send them
   and the repo's `verified` flags can be flipped by hand (a separate small change each time).
 
+### 6.6 Listen mode (capture another tool's traffic)
+
+For Alan's ELM327 sitting on an OBD splitter cable alongside his Launch tool.
+- Separate button **Listen…** on the Live data page, with a short "connect both tools with a splitter
+  cable" explanation. While listening, PSA Scan **sends nothing to the car**: it puts the ELM327 in
+  monitor mode (headers on, CAN filter to IDs 0x600–0x7FF, which covers all PSA diagnostic and OBD
+  IDs; silent monitoring `ATCSM1` where the adapter supports it) and only records what it hears.
+- Shows the captured conversation grouped by module: each request seen, how often, and the latest
+  reply bytes, so Alan can see which request changes when the Launch tool's rail pressure changes.
+- Saves to a `*.psalisten` file (raw frames with time stamps, plus Alan's notes and markers). Alan sends
+  the file; turning a captured request into a reading (scaling, name) is done by hand in our data
+  for now. An in-app reading editor is out of scope.
+- Must cope with cheap-clone limits: `BUFFER FULL` / dropped frames are counted and shown, and
+  monitoring is restarted automatically; stop always returns the adapter to normal mode (`ATZ` and
+  the usual init) before any request is allowed.
+- Multi-frame (ISO-TP) replies are reassembled in the capture view; raw frames are kept regardless.
+
 ## 7. Testing
 
 - Converter: run against a small fixture copy of PSA-RE files in `tools/tests/`; checks filtering,
@@ -217,15 +244,18 @@ detected model are left out.
 - Recording: write → replay round trip; truncated file still replays; CSV columns and markers.
 - App: headless tests for the page bindings (existing BindingErrorSink guard), Add-readings dialog,
   preset loading, replay slider.
+- Listen mode with a fake ELM stream: monitor output parsing, ISO-TP reassembly, BUFFER FULL restart,
+  and a test that no request is sent while listening.
 - Real car: Alan's read-only drive with the ELM327, DPF + Injectors presets, compared with his Launch tool.
 
 ## 8. Decided by Alan / left to the builder
 
 **Alan decided:** all four reading kinds; use is diagnosing; standard + public list marked
-unverified; bundle PSA-RE data in our repo.
+unverified; bundle PSA-RE data in our repo; fuel rail pressure must be live, via the standard PID
+and a listen mode for capturing the Launch tool's requests.
 
 **My calls (Alan can change):** import `live` + `other` records; main layout only where PSA-RE gives
-alternatives; skip multiplexed records, so rail pressure comes from the standard OBD reading;
+alternatives; skip multiplexed records;
 session chosen from the readings' service; "wrong model?" length guard; presets Basics/DPF/Injectors; ⚑ Mark; "checked" ticks stored locally
 and listed in reports; `.psalive` + CSV; graph of up to 4 lines with 60 s window; tester-present at
 2 s; skip multiplexed records for now; English text only; standard PIDs authored by us.

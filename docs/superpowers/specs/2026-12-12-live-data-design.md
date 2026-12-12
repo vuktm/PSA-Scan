@@ -300,6 +300,24 @@ lives in `live-presets.json` (`"injectorBalance"`).
 - table adds columns A, B and B−A for min / max / average;
 - readings in only one recording are listed for that one only; Close comparison returns to normal replay.
 
+**Auto-record on fault (Alan's choice: engine light / new engine code, record including the 60 s before).**
+- Toolbar toggle **Auto-record on fault** (off by default *(my call)*; remembered in user settings).
+- While Live data runs with the toggle on, the poller also sends the standard `01 01` (engine light
+  status + number of stored engine codes) **every 3 s** *(my call)* — an already-allowed request, so no
+  new request type. Requests get an optional minimum interval for this.
+- Trigger: the engine light (MIL bit, byte A bit 7) goes from off to on, or the stored-code count
+  (byte A bits 0–6) rises above the highest value seen since Start.
+- The view-model always keeps the **last 60 s of cycles** in memory while running (bounded ring buffer).
+  On a trigger it starts a recording, writes the buffered 60 s first, adds a ⚑ marker at the trigger
+  time with the note "Engine light on" or "New engine fault (codes 1 → 2)", and keeps recording until
+  Alan presses Stop (then the usual name box, suggestion `<car> – Auto: engine fault`).
+- If a recording is already running, a trigger only adds the ⚑ marker. Later triggers during the same
+  auto-recording add markers too.
+- A banner says "Engine fault detected – recording started (includes the last minute)". The actual
+  code is not read during live data (fault reads are not live-data requests); Alan runs a Faults scan
+  afterwards, and the marker tells him when it happened.
+- Unsupported `01 01` (from the PID support check) → the toggle is disabled with the reason.
+
 ## 7. Testing
 
 - Converter: run against a small fixture copy of PSA-RE files in `tools/tests/`; checks filtering,

@@ -60,11 +60,65 @@ public class LivePollerTests
         public static string Hex(byte[] d) => string.Join(" ", d.Select(b => b.ToString("X2")));
     }
 
+    /// <summary>Time moves only by <see cref="Advance"/>; timers (Task.Delay) fire only when advanced past their due time.</summary>
     private sealed class ManualClock : TimeProvider
     {
+        private readonly object _lock = new();
+        private readonly List<FakeTimer> _timers = new();
         private DateTimeOffset _now = new(2026, 12, 12, 10, 0, 0, TimeSpan.Zero);
-        public override DateTimeOffset GetUtcNow() => _now;
-        public void Advance(TimeSpan by) => _now += by;
+
+        /// <summary>Released once each time a timer is created (e.g. the poller starts a back-off).</summary>
+        public SemaphoreSlim TimerCreated { get; } = new(0);
+
+        public override DateTimeOffset GetUtcNow() { lock (_lock) return _now; }
+
+        public void Advance(TimeSpan by)
+        {
+            List<FakeTimer> due;
+            lock (_lock)
+            {
+                _now += by;
+                due = _timers.Where(t => t.Due <= _now).ToList();
+                foreach (var t in due) _timers.Remove(t);
+            }
+            foreach (var t in due) t.Fire(); // outside the lock: continuations may create the next timer
+        }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var t = new FakeTimer(this, callback, state);
+            t.Change(dueTime, period);
+            TimerCreated.Release();
+            return t;
+        }
+
+        private sealed class FakeTimer : ITimer
+        {
+            private readonly ManualClock _clock;
+            private readonly TimerCallback _callback;
+            private readonly object? _state;
+            public DateTimeOffset Due;
+
+            public FakeTimer(ManualClock clock, TimerCallback callback, object? state) =>
+                (_clock, _callback, _state) = (clock, callback, state);
+
+            public void Fire() => _callback(_state);
+
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                lock (_clock._lock)
+                {
+                    _clock._timers.Remove(this);
+                    if (dueTime == Timeout.InfiniteTimeSpan) return true;
+                    Due = _clock._now + dueTime;
+                    _clock._timers.Add(this);
+                }
+                return true;
+            }
+
+            public void Dispose() { lock (_clock._lock) _clock._timers.Remove(this); }
+            public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
+        }
     }
 
     /// <summary>Runs exactly <paramref name="cycles"/> cycles (cancelling from inside the cycle handler).</summary>
@@ -310,11 +364,58 @@ public class LivePollerTests
     {
         var plan = Plan(R("rpm", "engine", ReadingService.Obd01, 0x0C));
         var ch = new FakeChannel { Respond = (_, _) => throw new NoResponseException("NO DATA") };
+        var clock = new ManualClock();
+        var done = false;
+        var pump = Task.Run(async () => // lets each no-answer back-off elapse on the fake clock
+        {
+            while (!Volatile.Read(ref done))
+                if (await clock.TimerCreated.WaitAsync(50)) clock.Advance(LivePoller.NoAnswerBackOff);
+        });
 
-        await Run(ch, plan, 8);
+        await Run(ch, plan, 8, clock);
+        Volatile.Write(ref done, true);
+        await pump.WaitAsync(Guard);
 
         // Nothing else to poll, so skipping would spin through empty cycles: it is retried every cycle.
         ch.Sent.Select(s => s.Cycle).Should().Equal(1, 2, 3, 4, 5, 6, 7, 8);
+    }
+
+    [Fact]
+    public async Task Instant_failures_back_off_instead_of_spinning()
+    {
+        // A channel that fails at once (simulator with nothing recorded, a quick CAN ERROR) must not make a hot loop.
+        var plan = Plan(
+            R("rpm", "engine", ReadingService.Obd01, 0x0C),
+            R("k", "engine", ReadingService.Kwp21, 0xC9));
+        var ch = new FakeChannel { Respond = (_, _) => throw new AdapterException("CAN ERROR") };
+        var clock = new ManualClock();
+        var poller = new LivePoller(ch, TimeSpan.FromMilliseconds(500), clock);
+        var cycles = 0;
+        poller.CycleCompleted += _ => Interlocked.Increment(ref cycles);
+        using var cts = new CancellationTokenSource();
+
+        var run = poller.RunAsync(plan, cts.Token);
+        (await clock.TimerCreated.WaitAsync(Guard)).Should().BeTrue("the poller backs off after a cycle with no answer");
+        Volatile.Read(ref cycles).Should().Be(1);
+
+        clock.Advance(TimeSpan.FromMilliseconds(249));
+        Volatile.Read(ref cycles).Should().Be(1, "the back-off is 250 ms");
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        (await clock.TimerCreated.WaitAsync(Guard)).Should().BeTrue();
+        Volatile.Read(ref cycles).Should().Be(2);
+
+        for (var i = 0; i < 3; i++) // the rest of one fake second
+        {
+            clock.Advance(LivePoller.NoAnswerBackOff);
+            (await clock.TimerCreated.WaitAsync(Guard)).Should().BeTrue();
+        }
+        Volatile.Read(ref cycles).Should().Be(5, "at most 1 + 4 cycles per second while nothing answers");
+        var sent = ch.Sent.Count;
+
+        cts.Cancel(); // during a back-off
+        await run.WaitAsync(Guard);
+        Volatile.Read(ref cycles).Should().Be(5);
+        ch.Sent.Count.Should().Be(sent);
     }
 
     [Fact]

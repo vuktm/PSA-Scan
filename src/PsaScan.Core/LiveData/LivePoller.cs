@@ -24,6 +24,9 @@ public record LiveSample(DateTimeOffset Time, string ReadingId, byte[]? Raw, Dec
 /// <item>After 3 consecutive strikes a module is silent: the rest of its requests in that cycle are not sent, and
 /// it is retried every 5th cycle. If every module is silent it is retried every cycle (each try costs a
 /// timeout, so the loop never spins through empty cycles). A failed session start ends that module's cycle.</item>
+/// <item>Cycles run back to back with no delay, except that a cycle in which no request got a positive answer is
+/// followed by a 250 ms back-off (on the injected clock, cancellable), so an adapter that fails instantly cannot
+/// turn the loop into a hot spin flooding <see cref="CycleCompleted"/>.</item>
 /// <item>Every payload (plan, session, tester present) is checked with <see cref="LiveRequestPlan.IsAllowed"/>.</item>
 /// <item>Cancellation returns without an exception. <see cref="AdapterDisconnectedException"/> publishes a final
 /// cycle where every reading is no answer, then is rethrown.</item>
@@ -34,6 +37,8 @@ public sealed class LivePoller : IAsyncDisposable
     public static readonly TimeSpan TesterPresentAfter = TimeSpan.FromSeconds(2);
     public const int StrikesBeforeSkip = 3;
     public const int RetryEveryNthCycle = 5;
+    /// <summary>Wait after a cycle in which no request got a positive answer, so a channel that fails instantly cannot spin.</summary>
+    public static readonly TimeSpan NoAnswerBackOff = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan RateWindow = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan DisposeTimeout = TimeSpan.FromSeconds(3);
 
@@ -125,6 +130,7 @@ public sealed class LivePoller : IAsyncDisposable
                 var attempt = ChooseModules(modules);
                 var done = new HashSet<ushort>(); // modules whose remaining requests are not sent this cycle
                 var samples = new List<LiveSample>(readingCount);
+                var anyPositive = false;
 
                 foreach (var req in plan)
                 {
@@ -144,6 +150,7 @@ public sealed class LivePoller : IAsyncDisposable
                         continue;
                     }
 
+                    anyPositive = true;
                     var now = _clock.GetUtcNow();
                     var ok = 0;
                     foreach (var r in req.Readings)
@@ -157,6 +164,7 @@ public sealed class LivePoller : IAsyncDisposable
 
                 RecordRate(_clock.GetUtcNow(), 0);
                 CycleCompleted?.Invoke(samples);
+                if (!anyPositive) await Task.Delay(NoAnswerBackOff, _clock, ct).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

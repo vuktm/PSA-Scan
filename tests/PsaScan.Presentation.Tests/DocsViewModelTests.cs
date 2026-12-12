@@ -39,7 +39,7 @@ public class DocsViewModelTests
     {
         using var rig = new Rig(rules: DocsSearchRules.Load(Path.Combine(RealData, "docs", "search-rules.json")));
         var docs = new DocsViewModel(rig.Connection);
-        var shell = new ShellViewModel(rig.Connection, rig.Faults, rig.LogVm, docs);
+        var shell = new ShellViewModel(rig.Connection, rig.Faults, rig.LogVm, docs, rig.LiveData);
         await rig.Connection.ConnectCommand.ExecuteAsync(null);
         await rig.Faults.ScanAllCommand.ExecuteAsync(null);
 

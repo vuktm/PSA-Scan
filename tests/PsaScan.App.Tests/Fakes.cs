@@ -11,10 +11,15 @@ internal static class TestShell
 {
     public static string DataRoot => Path.Combine(AppContext.BaseDirectory, "data");
 
+    /// <summary>Settings and recordings of the test runs: never the real user profile.</summary>
+    public static string UserFolder { get; } =
+        Path.Combine(Path.GetTempPath(), "psascan-apptests-" + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
     public static ShellViewModel Build() => CompositionRoot.Build(
         DataRoot,
         new NullFileSaver(),
         _ => Task.FromResult(false),
         action => action(),
-        () => Array.Empty<string>());
+        () => Array.Empty<string>(),
+        userFolder: UserFolder);
 }

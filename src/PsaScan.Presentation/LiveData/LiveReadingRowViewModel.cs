@@ -1,0 +1,125 @@
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using PsaScan.Core.LiveData;
+
+namespace PsaScan.Presentation.LiveData;
+
+public readonly record struct HistoryPoint(DateTimeOffset Time, double Value);
+
+/// <summary>The numeric values of one reading for the graph: the last 60 s live, or everything in replay.</summary>
+public sealed class ReadingHistory
+{
+    public static readonly TimeSpan LiveWindow = TimeSpan.FromSeconds(60);
+
+    private readonly List<HistoryPoint> _points = new();
+    private readonly TimeSpan? _window;
+
+    /// <param name="window">Points older than this (behind the newest point) are dropped; null keeps all.</param>
+    public ReadingHistory(TimeSpan? window) => _window = window;
+
+    /// <summary>Raised after the points change (on the UI thread).</summary>
+    public event EventHandler? Changed;
+
+    public IReadOnlyList<HistoryPoint> Points => _points.ToList();
+
+    internal void Add(DateTimeOffset time, double value)
+    {
+        _points.Add(new HistoryPoint(time, value));
+        if (_window is { } w)
+        {
+            var cut = 0;
+            while (cut < _points.Count && _points[cut].Time < time - w) cut++;
+            if (cut > 0) _points.RemoveRange(0, cut);
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    internal void Set(IEnumerable<HistoryPoint> points)
+    {
+        _points.Clear();
+        _points.AddRange(points);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    internal void Clear() => Set(Array.Empty<HistoryPoint>());
+}
+
+/// <summary>One line of the live data table.</summary>
+public partial class LiveReadingRowViewModel : ObservableObject
+{
+    public const string NoValue = "–";
+
+    public LiveReadingRowViewModel(string id, string name, string? units, string moduleName, bool verified, bool isChecked,
+        ReadingDefinition? definition, TimeSpan? historyWindow)
+    {
+        Id = id;
+        Name = name;
+        Units = units ?? "";
+        ModuleName = moduleName;
+        Verified = verified;
+        this.isChecked = isChecked;
+        Definition = definition;
+        History = new ReadingHistory(historyWindow);
+    }
+
+    public string Id { get; }
+    public string Name { get; }
+    public string Units { get; }
+    public string ModuleName { get; }
+    public bool Verified { get; }
+
+    /// <summary>The catalog entry; null for a replayed reading this version does not know.</summary>
+    public ReadingDefinition? Definition { get; }
+
+    public ReadingHistory History { get; }
+
+    /// <summary>Added by a preset as "rail pressure": swapped for the PID the car supports.</summary>
+    internal bool FromRailPreset { get; set; }
+
+    [ObservableProperty] private string valueText = NoValue;
+    [ObservableProperty] private double? min;
+    [ObservableProperty] private double? max;
+    [ObservableProperty] private ValueStatus? status;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsUnverified))]
+    private bool isChecked;
+
+    /// <summary>Shows ⚠: from the public list and not yet checked on this car.</summary>
+    public bool IsUnverified => !Verified && !IsChecked;
+
+    private bool _isGraphed;
+
+    /// <summary>Ticked for the graph. Changed only by the page's view-model (which limits it to 4).</summary>
+    public bool IsGraphed
+    {
+        get => _isGraphed;
+        internal set => SetProperty(ref _isGraphed, value);
+    }
+
+    internal void Show(DecodedValue v, double? min, double? max)
+    {
+        Status = v.Status;
+        ValueText = Format(v);
+        Min = min;
+        Max = max;
+    }
+
+    internal void Reset()
+    {
+        Status = null;
+        ValueText = NoValue;
+        Min = null;
+        Max = null;
+        History.Clear();
+    }
+
+    public static string Format(DecodedValue v) => v.Status switch
+    {
+        ValueStatus.Ok when v.Number is double d => d.ToString("0.##", CultureInfo.CurrentCulture),
+        ValueStatus.Ok => v.Text ?? NoValue,
+        ValueStatus.NoAnswer => "no answer",
+        ValueStatus.WrongModel => "wrong model?",
+        _ => "decode error",
+    };
+}

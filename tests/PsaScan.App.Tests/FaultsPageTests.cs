@@ -98,7 +98,7 @@ public class FaultsPageTests
     public async Task Faults_ClearAll_ConfirmedSendsClear()
     {
         var shell = CompositionRoot.Build(TestShell.DataRoot, new NullFileSaver(), _ => Task.FromResult(true),
-            a => a(), () => Array.Empty<string>());
+            a => a(), () => Array.Empty<string>(), userFolder: TestShell.UserFolder);
         var window = ShowWindow(shell, "Faults");
         await ConnectSimulatorAsync(shell);
 
@@ -184,7 +184,7 @@ public class FaultsPageTests
     public async Task Faults_TickEngineThenClearSelected_SendsClearOnlyToEngine()
     {
         var shell = CompositionRoot.Build(TestShell.DataRoot, new NullFileSaver(), _ => Task.FromResult(true),
-            a => a(), () => Array.Empty<string>());
+            a => a(), () => Array.Empty<string>(), userFolder: TestShell.UserFolder);
         var window = ShowWindow(shell, "Faults");
         await ScanAllAsync(shell);
 
@@ -239,7 +239,7 @@ public class FaultsPageTests
         var inner = CompositionRoot.DefaultChannelFactory(TestShell.DataRoot);
         var shell = CompositionRoot.Build(TestShell.DataRoot, new NullFileSaver(), _ => Task.FromResult(false),
             a => Dispatcher.UIThread.Post(a), () => Array.Empty<string>(),   // like the real app: marshal to the UI thread
-            s => gate = new GatedChannel(inner(s)));
+            s => gate = new GatedChannel(inner(s)), userFolder: TestShell.UserFolder);
         var window = ShowWindow(shell, "Faults");
         await ConnectSimulatorAsync(shell);
         var cancel = window.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Cancel");

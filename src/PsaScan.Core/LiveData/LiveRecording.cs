@@ -48,7 +48,8 @@ public sealed class LiveRecordingWriter : IAsyncDisposable
     public static LiveRecordingWriter Create(string path, RecordingHeader h, TimeProvider? clock = null) =>
         Create(new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read), h, clock);
 
-    internal static LiveRecordingWriter Create(Stream stream, RecordingHeader h, TimeProvider? clock = null)
+    /// <summary>Writes to <paramref name="stream"/>, which the writer then owns (disposed with it or if the header fails).</summary>
+    public static LiveRecordingWriter Create(Stream stream, RecordingHeader h, TimeProvider? clock = null)
     {
         try { return new LiveRecordingWriter(stream, h, clock ?? TimeProvider.System); }
         catch { stream.Dispose(); throw; }

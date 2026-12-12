@@ -23,6 +23,31 @@ public class CompositionRootTests
     }
 
     [Fact]
+    public async Task Build_WiresLiveData_WithSettingsInTheGivenFolder()
+    {
+        var user = Path.Combine(Path.GetTempPath(), "psascan-cr-user-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var shell = CompositionRoot.Build(TestShell.DataRoot, new NullFileSaver(), _ => Task.FromResult(false),
+                a => a(), () => Array.Empty<string>(), userFolder: user);
+
+            shell.NavItems.Single(n => n.Title == "Live data").IsEnabled.Should().BeTrue();
+            shell.LiveData.PresetNames.Should().Equal("Basics", "DPF", "Injectors");
+            File.Exists(Path.Combine(user, "settings.json")).Should().BeTrue();
+            Directory.Exists(Path.Combine(user, "recordings")).Should().BeFalse("the recordings folder is made when recording starts");
+
+            await shell.LiveData.ApplyPresetCommand.ExecuteAsync("Basics");
+            shell.LiveData.Rows.Should().HaveCount(7);
+            await shell.LiveData.OpenReplayCommand.ExecuteAsync(null); // no picker yet: nothing happens
+            shell.LiveData.Replay.Should().BeNull();
+        }
+        finally
+        {
+            if (Directory.Exists(user)) Directory.Delete(user, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Build_Throws_WhenDocsSearchRulesAreMissing()
     {
         var root = Path.Combine(Path.GetTempPath(), "psascan-cr-" + Guid.NewGuid().ToString("N"));
@@ -32,7 +57,7 @@ public class CompositionRootTests
             File.Delete(Path.Combine(root, "docs", "search-rules.json"));
 
             var build = () => CompositionRoot.Build(root, new NullFileSaver(), _ => Task.FromResult(false),
-                a => a(), () => Array.Empty<string>());
+                a => a(), () => Array.Empty<string>(), userFolder: TestShell.UserFolder);
 
             build.Should().Throw<DatabaseException>();
         }

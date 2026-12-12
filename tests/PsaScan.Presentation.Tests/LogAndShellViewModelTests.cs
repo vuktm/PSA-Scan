@@ -29,16 +29,18 @@ public class LogAndShellViewModelTests
     public void Shell_LaterFeaturesDisabled()
     {
         using var rig = new Rig();
-        var shell = new ShellViewModel(rig.Connection, rig.Faults, rig.LogVm, new DocsViewModel(rig.Connection));
+        var shell = new ShellViewModel(rig.Connection, rig.Faults, rig.LogVm, new DocsViewModel(rig.Connection), rig.LiveData);
 
         shell.NavItems.Select(n => n.Title).Should().Equal("Vehicle", "Faults", "Live data", "Coding", "Service", "Docs", "Log", "Settings");
-        foreach (var t in new[] { "Live data", "Coding", "Service" })
+        shell.NavItems.Single(n => n.Title == "Live data").Should().Be(new NavItem("Live data", true, null));
+        shell.LiveData.Should().BeSameAs(rig.LiveData);
+        foreach (var t in new[] { "Coding", "Service" })
         {
             var item = shell.NavItems.Single(n => n.Title == t);
             item.IsEnabled.Should().BeFalse();
             item.ToolTip.Should().Be("Coming in a later version");
         }
-        shell.NavItems.Where(n => n.IsEnabled).Should().HaveCount(5);
+        shell.NavItems.Where(n => n.IsEnabled).Should().HaveCount(6);
     }
 
     private sealed class OddSaver : IFileSaver

@@ -1,9 +1,12 @@
 using System.Text;
 using PsaScan.Core.Database;
+using PsaScan.Core.LiveData;
 using PsaScan.Core.Logging;
 using PsaScan.Core.Transport;
 using PsaScan.Core.Transport.Simulator;
 using PsaScan.Presentation;
+using PsaScan.Presentation.LiveData;
+using PsaScan.Presentation.Settings;
 
 namespace PsaScan.Presentation.Tests;
 
@@ -104,8 +107,25 @@ public sealed class Rig : IDisposable
     public FaultsViewModel Faults { get; }
     public LogViewModel LogVm { get; }
 
+    // ---- live data -------------------------------------------------------------------------------------
+    private static readonly Lazy<ReadingCatalog> SharedLiveCatalog = new(() => ReadingCatalog.Load(RealData, B78Folder));
+    public static string B78Folder => Path.Combine(RealData, "vehicles", "citroen-c4-picasso-b78");
+    public static ReadingCatalog LiveCatalog => SharedLiveCatalog.Value;
+    public LiveDataViewModel LiveData { get; }
+    public UserSettingsStore Settings { get; }
+    public string SettingsFolder => Path.Combine(_temp, "settings");
+    public string RecordingsFolder => Path.Combine(_temp, "recordings");
+    /// <summary>What the live page's "Replay…" picker returns.</summary>
+    public string? PickedRecording { get; set; }
+    /// <summary>Number of times the live view-model dispatched work to the "UI thread".</summary>
+    public int LiveDispatches => Volatile.Read(ref _liveDispatches);
+    private int _liveDispatches;
+
+    /// <param name="live">Wrap the simulator in a LiveSimulatorChannel (moving values for 01/21/22 requests).</param>
+    /// <param name="wrap">Wraps the (live) simulator channel, e.g. to hide PIDs or unplug the adapter.</param>
     public Rig(bool realDatabase = false, bool gated = false, Func<ConnectionSettings, IDiagnosticChannel>? factory = null,
-        DocsSearchRules? rules = null)
+        DocsSearchRules? rules = null, bool live = false, TimeProvider? clock = null,
+        Func<IDiagnosticChannel, IDiagnosticChannel>? wrap = null, Func<string, Stream>? openRecordingFile = null)
     {
         Catalog = DtcCatalog.Load(Path.Combine(RealData, "dtc", "generic.json"));
         Database = realDatabase ? VehicleDatabase.LoadFrom(RealData) : BuildTestDatabase();
@@ -119,6 +139,8 @@ public sealed class Rig : IDisposable
         Func<ConnectionSettings, IDiagnosticChannel> f = factory ?? (_ =>
         {
             IDiagnosticChannel ch = new SimulatorChannel(Recording);
+            if (live) ch = new LiveSimulatorChannel(ch, LiveCatalog, clock);
+            if (wrap is not null) ch = wrap(ch);
             if (gated) ch = Gate = new GateChannel(ch);
             return ch;
         });
@@ -126,6 +148,13 @@ public sealed class Rig : IDisposable
         Connection = new ConnectionViewModel(Database, Log, f, () => new[] { "COM3", "COM4" });
         Faults = new FaultsViewModel(Connection, Catalog, Saver, s => { Confirms.Add(s); return Task.FromResult(ConfirmAnswer); }, dispatch, rules);
         LogVm = new LogViewModel(Log, Saver, dispatch);
+
+        Settings = new UserSettingsStore(SettingsFolder);
+        LiveData = new LiveDataViewModel(Connection, LiveCatalog, Settings,
+            LivePresets.Load(Path.Combine(B78Folder, "live-presets.json")), EcuSupplierMap.Load(B78Folder),
+            RecordingsFolder, Saver, () => Task.FromResult(PickedRecording),
+            a => { Interlocked.Increment(ref _liveDispatches); a(); },
+            clock, openRecordingFile);
     }
 
     private void AddExchange(ushort req, ushort resp, byte[] q, byte[] a)

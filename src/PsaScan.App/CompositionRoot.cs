@@ -5,6 +5,8 @@ using PsaScan.Core.Transport;
 using PsaScan.Core.Transport.Elm327;
 using PsaScan.Core.Transport.Simulator;
 using PsaScan.Presentation;
+using PsaScan.Presentation.LiveData;
+using PsaScan.Presentation.Settings;
 
 namespace PsaScan.App;
 
@@ -16,32 +18,51 @@ public static class CompositionRoot
 
     public const string DefaultWiFiHost = "192.168.0.10";
 
+    /// <summary>The per-user folder for settings and recordings: <c>%APPDATA%\PSA Scan</c> (or the OS equivalent).</summary>
+    public static string DefaultUserFolder =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PSA Scan");
+
     /// <summary>Builds the shell view-model. Throws if the data files cannot be loaded.</summary>
+    /// <param name="userFolder">Settings (settings.json) and recordings/ go here; default <see cref="DefaultUserFolder"/>. Tests pass a temp folder.</param>
+    /// <param name="pickRecording">Asks for a .psalive file to replay; default: none (returns null).</param>
     public static ShellViewModel Build(
         string dataRoot,
         IFileSaver saver,
         Func<string, Task<bool>> confirm,
         Action<Action> dispatch,
         Func<IEnumerable<string>> listPorts,
-        Func<ConnectionSettings, IDiagnosticChannel>? channelFactory = null)
+        Func<ConnectionSettings, IDiagnosticChannel>? channelFactory = null,
+        string? userFolder = null,
+        Func<Task<string?>>? pickRecording = null)
     {
         var database = VehicleDatabase.LoadFrom(dataRoot);
         var catalog = DtcCatalog.LoadFolder(Path.Combine(dataRoot, "dtc"));
         var docsRules = DocsSearchRules.Load(Path.Combine(dataRoot, "docs", "search-rules.json"));
+        var liveVehicle = Path.Combine(dataRoot, "vehicles", DemoVehicleFolder);
+        var readings = ReadingCatalog.Load(dataRoot, liveVehicle);
 
         var log = new TrafficLog();
-        var connection = new ConnectionViewModel(database, log, channelFactory ?? DefaultChannelFactory(dataRoot), listPorts)
+        var connection = new ConnectionViewModel(database, log, channelFactory ?? DefaultChannelFactory(dataRoot, readings), listPorts)
         {
             Host = DefaultWiFiHost,
         };
         var faults = new FaultsViewModel(connection, catalog, saver, confirm, dispatch, docsRules);
         var logVm = new LogViewModel(log, saver, dispatch);
         var docs = new DocsViewModel(connection);
-        return new ShellViewModel(connection, faults, logVm, docs);
+
+        var user = userFolder ?? DefaultUserFolder;
+        var live = new LiveDataViewModel(connection, readings, new UserSettingsStore(user),
+            LivePresets.Load(Path.Combine(liveVehicle, "live-presets.json")), EcuSupplierMap.Load(liveVehicle),
+            Path.Combine(user, "recordings"), saver, pickRecording ?? (() => Task.FromResult<string?>(null)), dispatch);
+        return new ShellViewModel(connection, faults, logVm, docs, live);
     }
 
     /// <summary>Serial and Wi-Fi adapters talk ELM327; the simulator replays the demo recording.</summary>
-    public static Func<ConnectionSettings, IDiagnosticChannel> DefaultChannelFactory(string dataRoot) => s => s.Kind switch
+    public static Func<ConnectionSettings, IDiagnosticChannel> DefaultChannelFactory(string dataRoot) =>
+        DefaultChannelFactory(dataRoot, ReadingCatalog.Load(dataRoot, Path.Combine(dataRoot, "vehicles", DemoVehicleFolder)));
+
+    /// <summary>As above, with the live reading catalog already loaded (shared with the Live data page).</summary>
+    public static Func<ConnectionSettings, IDiagnosticChannel> DefaultChannelFactory(string dataRoot, ReadingCatalog readings) => s => s.Kind switch
     {
         AdapterKind.Serial => new Elm327Channel(new SerialByteStream(
             string.IsNullOrWhiteSpace(s.PortName) ? throw new InvalidOperationException("Pick a serial port first.") : s.PortName,
@@ -52,7 +73,7 @@ public static class CompositionRoot
         AdapterKind.Simulator => new LiveSimulatorChannel(
             new SimulatorChannel(TrafficLog.FromJson(
                 File.ReadAllText(Path.Combine(dataRoot, "recordings", "b78-demo.json")))),
-            ReadingCatalog.Load(dataRoot, Path.Combine(dataRoot, "vehicles", DemoVehicleFolder))),
+            readings),
         _ => throw new InvalidOperationException($"Unknown adapter type {s.Kind}."),
     };
 }

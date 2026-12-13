@@ -25,6 +25,8 @@ public sealed partial class LiveDataViewModel
     private FaultTrigger? _trigger;               // poller thread; null when 01 01 is not polled this run
     private bool _recordingIsAuto;
     private (DateTimeOffset Time, string Note)? _pendingFault;
+    private CancellationTokenSource? _pollCts;    // the current poller's own token: cancelled to restart it
+    private volatile bool _restartForAutoRecord;
 
     /// <summary>The toolbar toggle; remembered in the user settings.</summary>
     [ObservableProperty] private bool autoRecordOnFault;
@@ -38,8 +40,22 @@ public sealed partial class LiveDataViewModel
     {
         _autoRecordOn = value;
         _settings.AutoRecordOnFault = value;
-        if (value && IsPolling && _trigger is null && IsAutoRecordAvailable)
-            StatusText = "Auto-record starts watching the engine light next time you press Start.";
+        // Turned off mid-run: the poller keeps sending 01 01 until the next Start, but its answers are ignored
+        // (OnFaultStatus checks _autoRecordOn).
+        if (value && IsPolling && _trigger is null && IsAutoRecordAvailable) RestartForAutoRecord();
+    }
+
+    /// <summary>
+    /// Turned on mid-run: stops the poller so <c>RunAsync</c> starts a new one with <c>01 01</c> in the plan (after the
+    /// support check if it was never done). The recording, ring buffer and rows carry on.
+    /// </summary>
+    private void RestartForAutoRecord()
+    {
+        if (Volatile.Read(ref _pollCts) is not { } pollCts) return;
+        _restartForAutoRecord = true;
+        try { pollCts.Cancel(); }
+        catch (ObjectDisposedException) { _restartForAutoRecord = false; return; }
+        StatusText = "Auto-record on: watching the engine light.";
     }
 
     [RelayCommand]

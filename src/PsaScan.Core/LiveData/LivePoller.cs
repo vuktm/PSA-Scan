@@ -30,7 +30,8 @@ public record LiveSample(DateTimeOffset Time, string ReadingId, byte[]? Raw, Dec
 /// <item>A request with <see cref="LiveRequest.MinInterval"/> (auto-record's <c>01 01</c>, every 3 s) is sent only when
 /// that long has passed on the clock since it was last due; otherwise it is skipped. Skipping is not a failure: a
 /// cycle in which nothing at all was due sends nothing, publishes nothing and waits until the next request is due
-/// (no 250 ms back-off).</item>
+/// (no 250 ms back-off); if silent modules' no-answer rows were published, it waits at most 250 ms, so their retry
+/// every 5th cycle keeps its pace.</item>
 /// <item>Every payload (plan, session, tester present) is checked with <see cref="LiveRequestPlan.IsAllowed"/>.</item>
 /// <item>Cancellation returns without an exception. <see cref="AdapterDisconnectedException"/> publishes a final
 /// cycle where every reading is no answer, then is rethrown.</item>
@@ -195,9 +196,11 @@ public sealed class LivePoller : IAsyncDisposable
                 }
                 else
                 {
-                    // Nothing was due (only interval requests left, e.g. 01 01 alone): not a failure, so no back-off;
-                    // wait until the next one is due instead of spinning.
+                    // Nothing was sent. Only interval requests not yet due (e.g. 01 01 alone): not a failure, so no
+                    // back-off; wait until the next one is due instead of spinning. But if silent modules gave no-answer
+                    // rows, wait at most the back-off, so their every-5th-cycle retry is not stretched to the interval.
                     var wait = nextDue is { } d ? d - _clock.GetUtcNow() : NoAnswerBackOff;
+                    if (samples.Count > 0 && wait > NoAnswerBackOff) wait = NoAnswerBackOff;
                     if (wait > TimeSpan.Zero) await Task.Delay(wait, _clock, ct).ConfigureAwait(false);
                 }
             }

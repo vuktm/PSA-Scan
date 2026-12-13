@@ -678,6 +678,38 @@ public class LivePollerTests
     }
 
     [Fact]
+    public async Task Silent_module_still_retried_within_5_back_offs_with_01_01_in_the_plan()
+    {
+        // BSI goes silent while the engine answers 01 01: BSI is retried every 5th cycle. Cycles in between send
+        // nothing (01 01 not due) but do publish BSI's no-answer rows; they must wait at most the 250 ms back-off,
+        // not until 01 01 is due (3 s), or BSI's recovery would stretch to many seconds.
+        var plan = Plan(R("d", "bsi", ReadingService.Uds22, 0x1234)).Append(EngineFaultStatus.Request("engine")).ToList();
+        var ch = new FakeChannel { Respond = (id, req) => id == Bsi ? throw new NoResponseException("x") : FakeChannel.Positive(id, req) };
+        var clock = new ManualClock();
+        var bsiTimes = new List<DateTimeOffset>();
+        ch.OnSend = (id, req) => { if (id == Bsi) lock (bsiTimes) bsiTimes.Add(clock.GetUtcNow()); };
+        var poller = new LivePoller(ch, TimeSpan.FromMilliseconds(500), clock);
+        using var cts = new CancellationTokenSource();
+
+        var run = poller.RunAsync(plan, cts.Token);
+        // Drive the clock in 250 ms steps for 2.75 s of clock time (always less than the 3 s until 01 01 is due again).
+        for (var step = 0; step < 11; step++)
+        {
+            await clock.TimerCreated.WaitAsync(TimeSpan.FromMilliseconds(500));
+            clock.Advance(LivePoller.NoAnswerBackOff);
+        }
+        cts.Cancel();
+        await run.WaitAsync(Guard);
+
+        List<DateTimeOffset> times;
+        lock (bsiTimes) times = bsiTimes.Distinct().ToList();
+        // Strikes at 0 s (twice: the first cycle had 01 01's positive answer, so no back-off) and 0.25 s (silent),
+        // then the retry on the 5th cycle, each cycle at most 250 ms apart.
+        times.Should().HaveCountGreaterOrEqualTo(3, "the silent BSI is retried before 01 01 is due again");
+        (times[2] - times[1]).Should().BeLessOrEqualTo(TimeSpan.FromMilliseconds(5 * 250));
+    }
+
+    [Fact]
     public void Engine_fault_status_decodes_mil_and_count()
     {
         EngineFaultStatus.TryParse(new byte[] { 0x82, 0x07, 0, 0 }, out var mil, out var count).Should().BeTrue();

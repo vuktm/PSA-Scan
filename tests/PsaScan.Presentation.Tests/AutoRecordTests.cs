@@ -315,6 +315,66 @@ public class AutoRecordTests
     }
 
     [Fact]
+    public async Task Toggle_on_mid_run_starts_watching_without_losing_recording()
+    {
+        using var s = new Setup();
+        await s.ConnectAsync(autoRecord: false);
+        var start = s.Clock.GetUtcNow();
+        await s.Vm.StartCommand.ExecuteAsync(null);
+        await s.Vm.ToggleRecordCommand.ExecuteAsync(null);
+        s.Vm.IsRecording.Should().BeTrue(s.Vm.StatusText);
+        await Eventually(() => s.Ch!.Count("7E0:010C") > 3, "cycles at 0 s are recorded");
+        await s.AdvanceAsync(TimeSpan.FromSeconds(1)); // and at 1 s
+        await Eventually(() => s.Vm.Rows[0].History.Points.Count > 0, "graph history fills");
+        var rpm = s.Vm.Rows.Single(r => r.Id == "obd.010C");
+        var firstPoint = rpm.History.Points[0].Time;
+        s.StatusReads.Should().Be(0);
+
+        s.Sim!.EngineLight = true; // already on when watching starts: the new baseline, no trigger from it
+        s.Vm.AutoRecordOnFault = true;
+        await s.FirstStatusAsync();
+        s.Vm.StatusText.Should().Be("Auto-record on: watching the engine light.");
+        s.Vm.IsPolling.Should().BeTrue();
+        s.Vm.IsRecording.Should().BeTrue("the recording carries on through the restart");
+        s.Vm.FaultBanner.Should().BeNull("the first 01 01 answer after turning it on is the baseline");
+        rpm.History.Points[0].Time.Should().Be(firstPoint, "graph history is kept");
+        s.Vm.Rows.Should().Contain(r => r.Id == "obd.010C").Which.Should().BeSameAs(rpm);
+
+        s.Sim.EngineLight = false;
+        await s.AdvanceAsync(TimeSpan.FromSeconds(3));
+        s.Sim.EngineLight = true;
+        var trigger = s.Clock.GetUtcNow().AddSeconds(3);
+        await s.AdvanceAsync(TimeSpan.FromSeconds(3));
+        await Eventually(() => s.Vm.FaultBanner is not null, "the light coming on is seen");
+        await s.Vm.StopCommand.ExecuteAsync(null);
+
+        s.Rig.NameSuggestions.Should().Equal("C4 Picasso – Basics");
+        var rec = LiveRecording.Read(Directory.GetFiles(s.Rig.RecordingsFolder).Should().ContainSingle().Subject);
+        rec.Markers.Should().ContainSingle().Which.Should().Be(new Marker(trigger, "Engine light on"));
+        var times = rec.Samples.Select(x => x.Time).Distinct().ToList();
+        times.Should().BeInAscendingOrder();
+        times.Should().Contain(new[] { start, start.AddSeconds(1), trigger }, "one recording from before and after the restart");
+        rec.Samples.Should().NotContain(x => x.ReadingId == EngineFaultStatus.ReadingId);
+    }
+
+    [Fact]
+    public async Task Toggle_on_mid_run_runs_the_support_check_when_it_was_never_done()
+    {
+        using var s = new Setup();
+        await s.ConnectAsync(autoRecord: false, preset: "DPF");
+        await s.Vm.StartCommand.ExecuteAsync(null);
+        await Eventually(() => s.Ch!.Count("752:21CB") + s.Ch.Count("752:21C9") > 3 || s.Ch.Sent.Count > 20, "polling");
+        s.Ch!.Count("7E0:0100").Should().Be(0, "no standard readings and auto-record off: no support check yet");
+
+        s.Vm.AutoRecordOnFault = true;
+        await Eventually(() => s.StatusReads == 1, "01 01 is read after the support check");
+        s.Ch.Count("7E0:0100").Should().Be(1);
+        s.Vm.IsPolling.Should().BeTrue();
+        await s.Vm.StopCommand.ExecuteAsync(null);
+        s.Vm.IsRunning.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Toggle_off_sends_no_01_01_and_never_records()
     {
         using var s = new Setup();

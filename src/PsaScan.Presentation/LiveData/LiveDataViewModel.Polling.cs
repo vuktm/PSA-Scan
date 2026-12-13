@@ -63,21 +63,16 @@ public sealed partial class LiveDataViewModel
             }
 
             var plan = LiveRequestPlan.Build(vehicle, polled.Select(r => r.Definition!));
-            var watchFaults = AutoRecordOnFault && _pidSupport?.Contains(EngineFaultStatus.Pid) == true;
-            if (watchFaults) plan = plan.Append(EngineFaultStatus.Request(EngineModule)).ToList();
-            _trigger = watchFaults ? new FaultTrigger() : null;
             _pendingFault = null;
             _ring.Clear();
             _polled = polled;
             var buffer = _buffer = new LiveSampleBuffer();
-            var poller = _poller = new LivePoller(ch, _timeout, _clock);
-            poller.CycleCompleted += c => OnCycle(buffer, c);
             var cts = _cts = CancellationTokenSource.CreateLinkedTokenSource(scope.Token);
             if (waiting.Count > 0) notes.Add("Engine readings need the engine type – choose it, then press Stop and Start.");
             StatusText = notes.Count > 0 ? string.Join(" ", notes) : "Reading live data";
             started = true;
             IsPolling = true;
-            _run = RunAsync(poller, plan, scope, cts, _connection.RawChannel);
+            _run = RunAsync(ch, plan, buffer, scope, cts, _connection.RawChannel);
         }
         catch (AdapterDisconnectedException) { lost = true; }
         catch (OperationCanceledException) { if (Replay is null) StatusText = "Stopped"; }
@@ -120,15 +115,49 @@ public sealed partial class LiveDataViewModel
         else if (unsupported.Count > 0) notes.Add("Not supported by this car: " + string.Join(", ", unsupported.Select(r => r.Name)) + ".");
     }
 
-    private async Task RunAsync(LivePoller poller, IReadOnlyList<LiveRequest> plan, ConnectionViewModel.OperationScope scope,
-        CancellationTokenSource cts, IDiagnosticChannel? raw)
+    /// <summary>
+    /// Runs the poller until Stop, a disconnect or an error. Turning auto-record on mid-run restarts the poller with
+    /// <c>01 01</c> added (<see cref="RestartForAutoRecord"/>); the recording, the ring buffer, the rows' min/max and
+    /// graph history carry on, since only the poller is replaced.
+    /// </summary>
+    private async Task RunAsync(IDiagnosticChannel ch, IReadOnlyList<LiveRequest> basePlan, LiveSampleBuffer buffer,
+        ConnectionViewModel.OperationScope scope, CancellationTokenSource cts, IDiagnosticChannel? raw)
     {
         var lost = false;
         string? error = null;
-        try { await poller.RunAsync(plan, cts.Token); }
-        catch (AdapterDisconnectedException) { lost = true; }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { error = ex.Message; }
+        LivePoller poller;
+        while (true)
+        {
+            var plan = basePlan;
+            var watchFaults = AutoRecordOnFault && _pidSupport?.Contains(EngineFaultStatus.Pid) == true;
+            if (watchFaults) plan = plan.Append(EngineFaultStatus.Request(EngineModule)).ToList();
+            _trigger = watchFaults ? new FaultTrigger() : null; // a new baseline from the first 01 01 answer
+            poller = _poller = new LivePoller(ch, _timeout, _clock);
+            poller.CycleCompleted += c => OnCycle(buffer, c);
+            using var pollCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+            _restartForAutoRecord = false; // before publishing pollCts: a toggle from here on restarts this poller
+            Volatile.Write(ref _pollCts, pollCts);
+            try { await poller.RunAsync(plan, pollCts.Token); }
+            catch (AdapterDisconnectedException) { lost = true; }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { error = ex.Message; }
+            Volatile.Write(ref _pollCts, null);
+
+            if (lost || error is not null || cts.IsCancellationRequested || !_restartForAutoRecord) break;
+            await poller.DisposeAsync();
+            try
+            {
+                if (_pidSupport is null || !ReferenceEquals(_pidChannel, ch))
+                {
+                    _pidSupport = await ObdPidSupport.QueryAsync(ch, _timeout, cts.Token);
+                    _pidChannel = _pidSupport is null ? null : ch;
+                }
+                ApplyAutoRecordSupport(_pidSupport);
+            }
+            catch (AdapterDisconnectedException) { lost = true; break; }
+            catch (OperationCanceledException) { break; }
+            catch (Exception ex) { error = ex.Message; break; }
+        }
 
         await poller.DisposeAsync();
         ApplyPending(_buffer); // the last values, e.g. the poller's final "no answer" cycle

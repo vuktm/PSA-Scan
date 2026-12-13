@@ -98,7 +98,7 @@ public class FaultsPageTests
     public async Task Faults_ClearAll_ConfirmedSendsClear()
     {
         var shell = CompositionRoot.Build(TestShell.DataRoot, new NullFileSaver(), _ => Task.FromResult(true),
-            a => a(), () => Array.Empty<string>());
+            a => a(), () => Array.Empty<string>(), userFolder: TestShell.UserFolder);
         var window = ShowWindow(shell, "Faults");
         await ConnectSimulatorAsync(shell);
 
@@ -184,7 +184,7 @@ public class FaultsPageTests
     public async Task Faults_TickEngineThenClearSelected_SendsClearOnlyToEngine()
     {
         var shell = CompositionRoot.Build(TestShell.DataRoot, new NullFileSaver(), _ => Task.FromResult(true),
-            a => a(), () => Array.Empty<string>());
+            a => a(), () => Array.Empty<string>(), userFolder: TestShell.UserFolder);
         var window = ShowWindow(shell, "Faults");
         await ScanAllAsync(shell);
 
@@ -218,9 +218,9 @@ public class FaultsPageTests
     /// <summary>Simulator that stops answering (until cancelled) once <see cref="Hold"/> is set.</summary>
     private sealed class GatedChannel : IDiagnosticChannel
     {
-        private readonly SimulatorChannel _inner;
+        private readonly IDiagnosticChannel _inner;
         public volatile bool Hold;
-        public GatedChannel(SimulatorChannel inner) => _inner = inner;
+        public GatedChannel(IDiagnosticChannel inner) => _inner = inner;
         public string Description => _inner.Description;
         public bool IsOpen => _inner.IsOpen;
         public Task OpenAsync(CancellationToken ct) => _inner.OpenAsync(ct);
@@ -239,7 +239,7 @@ public class FaultsPageTests
         var inner = CompositionRoot.DefaultChannelFactory(TestShell.DataRoot);
         var shell = CompositionRoot.Build(TestShell.DataRoot, new NullFileSaver(), _ => Task.FromResult(false),
             a => Dispatcher.UIThread.Post(a), () => Array.Empty<string>(),   // like the real app: marshal to the UI thread
-            s => gate = new GatedChannel((SimulatorChannel)inner(s)));
+            s => gate = new GatedChannel(inner(s)), userFolder: TestShell.UserFolder);
         var window = ShowWindow(shell, "Faults");
         await ConnectSimulatorAsync(shell);
         var cancel = window.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Cancel");
@@ -341,5 +341,67 @@ public class FaultsPageTests
         shell.Docs.Lookup!.Code.Should().Be("C1A02");
         shell.Docs.Lookup.ModuleName.Should().Be(abs.Name);
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Faults_ShowSnapshot_OnEngineFault_ListsValuesWithWarning()
+    {
+        var sink = new BindingErrorSink();
+        var previous = Logger.Sink;
+        Logger.Sink = sink;
+        var user = Path.Combine(Path.GetTempPath(), "psascan-snap-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            // Own settings folder: the engine type chosen here must not leak into other tests.
+            var shell = CompositionRoot.Build(TestShell.DataRoot, new NullFileSaver(), _ => Task.FromResult(false),
+                a => a(), () => Array.Empty<string>(), userFolder: user);
+            var window = ShowWindow(shell, "Faults");
+            await ScanAllAsync(shell);
+            var engine = shell.Faults.Modules.Single(m => m.Name.Contains("Engine"));
+            var row = ExpandRow(window, engine);
+
+            var button = row.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ShowSnapshot");
+            button.Content.Should().Be("Show snapshot");
+            button.IsEffectivelyVisible.Should().BeTrue();
+            button.IsEffectivelyEnabled.Should().BeFalse();
+            ToolTip.GetTip(button).Should().Be("Choose engine type in Live data first");
+
+            shell.LiveData.ChooseModelCommand.Execute("EDC17C10_BR2");   // as on the Live data page
+            Dispatcher.UIThread.RunJobs();
+            button.IsEffectivelyEnabled.Should().BeTrue();
+
+            Click(window, button);
+            await WaitUntil(() => !shell.Faults.IsBusy && engine.FaultRows[0].Snapshot.Count > 0);
+
+            var panel = row.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Name == "SnapshotPanel");
+            panel.IsEffectivelyVisible.Should().BeTrue();
+            var texts = panel.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            texts.Should().Contain("Snapshot (stored when the fault appeared)")
+                .And.Contain("Engine speed").And.Contain("2150 rpm").And.Contain("Pressure in the rail");
+            var warnings = panel.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Text == "⚠").ToList();
+            warnings.Should().HaveCount(9);
+            ToolTip.GetTip(warnings[0]).Should().Be("From the public PSA-RE list, not yet checked on your car");
+
+            // Other modules' faults have no snapshot button.
+            var abs = ExpandRow(window, shell.Faults.Modules.Single(m => m.Name.Contains("ABS")));
+            abs.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ShowSnapshot").IsEffectivelyVisible.Should().BeFalse();
+            window.Close();
+        }
+        finally
+        {
+            Logger.Sink = previous;
+            if (Directory.Exists(user)) Directory.Delete(user, true);
+        }
+        sink.Errors.Should().BeEmpty();
+    }
+
+    private static async Task WaitUntil(Func<bool> done)
+    {
+        for (var i = 0; i < 200 && !done(); i++)
+        {
+            await Task.Delay(10);
+            Dispatcher.UIThread.RunJobs();
+        }
+        done().Should().BeTrue();
     }
 }

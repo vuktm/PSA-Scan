@@ -43,6 +43,18 @@ public class VehicleDatabaseTests : IDisposable
     }
 
     [Fact]
+    public void ShortName_comes_from_vehicle_json_and_falls_back_to_name()
+    {
+        var db = VehicleDatabase.LoadFrom(RealData);
+        db.Profiles.Single(p => p.Id == "citroen-c4-picasso-b78").DisplayShortName.Should().Be("C4 Picasso");
+
+        WriteVehicle(Module("a", "752"));
+        var test = VehicleDatabase.LoadFrom(_root).Profiles.Single();
+        test.ShortName.Should().BeNull();
+        test.DisplayShortName.Should().Be("Test");
+    }
+
+    [Fact]
     public void Load_DuplicateRequestId_Throws()
     {
         WriteVehicle(Module("a", "752"), Module("b", "752"));

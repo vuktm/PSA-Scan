@@ -1,0 +1,371 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:live="using:PsaScan.Presentation.LiveData"
+             xmlns:core="using:PsaScan.Core.LiveData"
+             xmlns:conv="using:PsaScan.App.Converters"
+             xmlns:views="using:PsaScan.App.Views"
+             x:Class="PsaScan.App.Views.LiveDataPage"
+             x:DataType="live:LiveDataViewModel">
+    <!-- DataContext: LiveDataViewModel (set by MainWindow); each table row: LiveReadingRowViewModel. -->
+    <UserControl.Styles>
+        <Style Selector="TextBlock.columnHeader">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="TextBlock.cell">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+        </Style>
+        <Style Selector="TextBlock.quiet">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="TextBlock.number">
+            <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+        </Style>
+        <!-- A value that is a status ("no answer", "decode error", "wrong model?"), not a number. -->
+        <Style Selector="TextBlock.value.problem">
+            <Setter Property="FontStyle" Value="Italic" />
+            <Setter Property="FontFamily" Value="{x:Static FontFamily.Default}" />
+            <Setter Property="Foreground" Value="{DynamicResource CriticalBrush}" />
+        </Style>
+        <Style Selector="TextBlock.unverified">
+            <Setter Property="Text" Value="⚠" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="ToolTip.Tip" Value="From the public PSA-RE list, not yet checked on your car" />
+        </Style>
+        <Style Selector="Button.tool">
+            <Setter Property="Margin" Value="0,0,8,8" />
+            <Setter Property="MinWidth" Value="84" />
+        </Style>
+        <Style Selector="ListBox#ReadingsTable ListBoxItem">
+            <Setter Property="Padding" Value="8,3" />
+            <Setter Property="MinHeight" Value="30" />
+        </Style>
+    </UserControl.Styles>
+
+    <DockPanel>
+        <TextBlock DockPanel.Dock="Top" Text="Live data" Classes="pageTitle" />
+
+        <!-- ===== Readings and presets ===== -->
+        <WrapPanel DockPanel.Dock="Top">
+            <Button x:Name="AddReadingsButton" Classes="tool" Content="+ Add readings" Click="OnAddReadings"
+                    ToolTip.Tip="Pick readings module by module" />
+            <TextBlock Text="Presets:" VerticalAlignment="Center" Margin="8,0,8,8" Foreground="{DynamicResource TextSecondaryBrush}" />
+            <ItemsControl x:Name="PresetButtons" ItemsSource="{Binding PresetNames}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                        <Button Classes="tool" Content="{Binding}" MinWidth="70"
+                                Command="{Binding $parent[ItemsControl].((live:LiveDataViewModel)DataContext).ApplyPresetCommand}"
+                                CommandParameter="{Binding}" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </WrapPanel>
+
+        <!-- ===== Polling, recording, replay ===== -->
+        <DockPanel DockPanel.Dock="Top">
+            <TextBlock x:Name="RateText" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,8"
+                       FontFamily="{StaticResource MonoFont}" Foreground="{DynamicResource TextSecondaryBrush}"
+                       ToolTip.Tip="Readings received per second"
+                       IsVisible="{Binding IsRunning}"
+                       Text="{Binding ReadingsPerSecond, Converter={x:Static conv:LiveConverters.Rate}}" />
+            <WrapPanel>
+                <Button x:Name="StartButton" Classes="tool accent" Content="▶ Start" Command="{Binding StartCommand}"
+                        ToolTip.Tip="Start reading the values from the car" />
+                <Button x:Name="StopButton" Classes="tool" Content="■ Stop" Command="{Binding StopCommand}" />
+                <Button x:Name="RecordButton" Classes="tool" Command="{Binding ToggleRecordCommand}"
+                        ToolTip.Tip="Record the values to a file you can replay or open in Excel"
+                        Content="{Binding IsRecording, Converter={x:Static conv:LiveConverters.RecordLabel}}" />
+                <Border x:Name="RecChip" Classes="chip" Margin="0,0,8,8" Padding="10,4"
+                        Background="{DynamicResource ChipCriticalBackgroundBrush}" IsVisible="{Binding IsRecording}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Ellipse Width="9" Height="9" Fill="{DynamicResource CriticalBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="REC" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                        <TextBlock FontFamily="{StaticResource MonoFont}" Foreground="{DynamicResource TextPrimaryBrush}"
+                                   Text="{Binding RecordingElapsed, Converter={x:Static conv:LiveConverters.Elapsed}}" />
+                    </StackPanel>
+                </Border>
+                <Button x:Name="MarkButton" Classes="tool" Content="⚑ Mark" Command="{Binding MarkCommand}"
+                        ToolTip.Tip="Put a marker in the recording here (or press M)" />
+                <Button x:Name="ReplayButton" Classes="tool" Content="Replay…" Command="{Binding OpenReplayCommand}"
+                        ToolTip.Tip="Open a recording (.psalive) and play it back here; no car needed" />
+                <Button x:Name="ExportButton" Classes="tool" Content="Export CSV" Command="{Binding ExportCsvCommand}"
+                        ToolTip.Tip="Save the recording as a CSV file for Excel" />
+                <!-- Auto-record on fault: off by default, remembered; disabled (tooltip says why) when 01 01 is not supported. -->
+                <CheckBox x:Name="AutoRecordToggle" Content="Auto-record on fault" Margin="4,0,8,8" VerticalAlignment="Center"
+                          IsChecked="{Binding AutoRecordOnFault, Mode=TwoWay}" IsEnabled="{Binding IsAutoRecordAvailable}"
+                          ToolTip.Tip="{Binding AutoRecordToolTip}" ToolTip.ShowOnDisabled="True" />
+            </WrapPanel>
+        </DockPanel>
+
+        <!-- ===== Engine model picker ===== -->
+        <Border x:Name="ModelBanner" DockPanel.Dock="Top" Margin="0,0,0,8" Padding="12,8" CornerRadius="6"
+                Background="{DynamicResource ChipCautionBackgroundBrush}" IsVisible="{Binding NeedsModelChoice}">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,12,0" TextWrapping="Wrap" MaxWidth="420"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           Text="PSA Scan couldn't tell which engine ECU this car has. Which one is it?" />
+                <ItemsControl ItemsSource="{Binding ModelChoices}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="x:String">
+                            <Button Content="{Binding}" Margin="0,2,8,2"
+                                    Command="{Binding $parent[ItemsControl].((live:LiveDataViewModel)DataContext).ChooseModelCommand}"
+                                    CommandParameter="{Binding}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </DockPanel>
+        </Border>
+
+        <!-- ===== Auto-record on fault banner (dismissable) ===== -->
+        <Border x:Name="FaultBanner" DockPanel.Dock="Top" Margin="0,0,0,8" Padding="12,8" CornerRadius="6"
+                Background="{DynamicResource ChipCriticalBackgroundBrush}"
+                IsVisible="{Binding FaultBanner, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <DockPanel>
+                <Button x:Name="DismissFaultBannerButton" DockPanel.Dock="Right" Content="Dismiss" Margin="12,0,0,0"
+                        VerticalAlignment="Center" Command="{Binding DismissFaultBannerCommand}" />
+                <TextBlock x:Name="FaultBannerText" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}" Text="{Binding FaultBanner}" />
+            </DockPanel>
+        </Border>
+
+        <!-- ===== Status and legend ===== -->
+        <StackPanel DockPanel.Dock="Bottom">
+            <TextBlock x:Name="StatusText" Classes="statusLine" Text="{Binding StatusText}" />
+            <TextBlock Classes="statusLine" FontSize="12" Margin="0,2,0,0"
+                       Text="⚠ = from the public PSA-RE list, not yet checked on your car. Right-click a reading to mark it as checked. Tick up to 4 readings to graph them." />
+        </StackPanel>
+
+        <!-- ===== Replay bar ===== -->
+        <Border x:Name="ReplayBar" DockPanel.Dock="Bottom" Margin="0,8,0,0" Padding="12,8" CornerRadius="6"
+                Background="{DynamicResource ChipNeutralBackgroundBrush}"
+                BorderBrush="{DynamicResource CardStrokeBrush}" BorderThickness="1"
+                IsVisible="{Binding Replay, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <DockPanel>
+                <DockPanel DockPanel.Dock="Top">
+                    <Button x:Name="CloseReplayButton" DockPanel.Dock="Right" Content="Close replay" Margin="8,0,0,0"
+                            Command="{Binding CloseReplayCommand}" />
+                    <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               Text="{Binding Replay, Converter={x:Static conv:LiveConverters.ReplayTitle}}" />
+                </DockPanel>
+                <DockPanel x:Name="ReplayControls" DataContext="{Binding Replay}" x:DataType="live:ReplayViewModel" Margin="0,6,0,0">
+                    <!-- Before/after comparison: Compare with… opens a second recording (B), drawn dashed. -->
+                    <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                        <Button x:Name="CompareButton" DockPanel.Dock="Left" Content="Compare with…" Command="{Binding CompareWithCommand}"
+                                IsVisible="{Binding !IsComparing}"
+                                ToolTip.Tip="Open a second recording (say, after a repair) and lay it over this one" />
+                        <DockPanel x:Name="ComparisonPanel" IsVisible="{Binding IsComparing}">
+                            <Button x:Name="CloseComparisonButton" DockPanel.Dock="Right" VerticalAlignment="Top" Content="Close comparison"
+                                    Margin="8,0,0,0" Command="{Binding CloseComparisonCommand}" />
+                            <StackPanel DataContext="{Binding Comparison}" x:DataType="live:ComparisonViewModel" Spacing="4">
+                                <TextBlock x:Name="ComparisonTitle" Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" ToolTip.Tip="{Binding Title}" />
+                                <WrapPanel>
+                                    <TextBlock Text="Line up:" VerticalAlignment="Center" Margin="0,0,8,0" Classes="quiet" />
+                                    <RadioButton x:Name="AlignFromStart" GroupName="comparisonAlignment" Content="From start" Margin="0,0,12,0"
+                                                 IsChecked="{Binding IsFromStart, Mode=TwoWay}"
+                                                 ToolTip.Tip="Both recordings start at 0 s" />
+                                    <RadioButton x:Name="AlignAtMarker" GroupName="comparisonAlignment" Content="At marker" Margin="0,0,8,0"
+                                                 IsChecked="{Binding IsAtMarker, Mode=TwoWay}" IsEnabled="{Binding CanAlignAtMarker}"
+                                                 ToolTip.Tip="Line the two recordings up at a ⚑ marker in each (both need one)" />
+                                    <TextBlock Text="A" VerticalAlignment="Center" Margin="0,0,4,0" Classes="quiet" />
+                                    <ComboBox x:Name="MarkerA" MinWidth="110" Margin="0,0,8,0" ItemsSource="{Binding MarkersA}"
+                                              SelectedItem="{Binding SelectedMarkerA, Mode=TwoWay}" IsEnabled="{Binding HasMarkersA}">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate x:DataType="core:Marker">
+                                                <TextBlock Text="{Binding Converter={x:Static conv:LiveConverters.MarkerLabel}}" />
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <TextBlock Text="B" VerticalAlignment="Center" Margin="0,0,4,0" Classes="quiet" />
+                                    <ComboBox x:Name="MarkerB" MinWidth="110" Margin="0,0,12,0" ItemsSource="{Binding MarkersB}"
+                                              SelectedItem="{Binding SelectedMarkerB, Mode=TwoWay}" IsEnabled="{Binding HasMarkersB}">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate x:DataType="core:Marker">
+                                                <TextBlock Text="{Binding Converter={x:Static conv:LiveConverters.MarkerLabel}}" />
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <TextBlock Text="Graph: A solid, B dashed." VerticalAlignment="Center" Classes="quiet" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </DockPanel>
+                    </DockPanel>
+                    <ItemsControl x:Name="MarkerList" DockPanel.Dock="Bottom" ItemsSource="{Binding Markers}" Margin="0,4,0,0">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="core:Marker">
+                                <Button Margin="0,2,6,2" Padding="8,2" FontSize="12" ToolTip.Tip="Jump to this marker"
+                                        Content="{Binding Converter={x:Static conv:LiveConverters.MarkerLabel}}"
+                                        Command="{Binding $parent[ItemsControl].((live:ReplayViewModel)DataContext).JumpToMarkerCommand}"
+                                        CommandParameter="{Binding}" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button x:Name="PlayButton" DockPanel.Dock="Left" MinWidth="90" Command="{Binding TogglePlayCommand}"
+                            Content="{Binding IsPlaying, Converter={x:Static conv:LiveConverters.PlayLabel}}" />
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                        <TextBlock FontFamily="{StaticResource MonoFont}" Foreground="{DynamicResource TextPrimaryBrush}"
+                                   Text="{Binding PositionTime, Converter={x:Static conv:LiveConverters.Elapsed}}" />
+                        <TextBlock Text=" / " Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <TextBlock FontFamily="{StaticResource MonoFont}" Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Text="{Binding Duration, Converter={x:Static conv:LiveConverters.Elapsed}}" />
+                    </StackPanel>
+                    <Slider x:Name="ReplaySlider" Minimum="0" Maximum="1" Margin="12,0,0,0" VerticalAlignment="Center"
+                            Value="{Binding Position, Mode=TwoWay}" />
+                </DockPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- ===== Table | graph ===== -->
+        <Grid ColumnDefinitions="3*,8,2*" Margin="0,4,0,0">
+            <DockPanel Grid.Column="0">
+                <!-- While comparing, the Min / Max / Module columns give way to A, B and B−A (whole-recording figures). -->
+                <Grid DockPanel.Dock="Top" ColumnDefinitions="36,*,20,100,Auto" Margin="8,0,8,4">
+                    <TextBlock Grid.Column="0" Text="Graph" Classes="columnHeader" FontSize="10" />
+                    <TextBlock Grid.Column="1" Text="Reading" Classes="columnHeader" />
+                    <TextBlock Grid.Column="3" Text="Value" Classes="columnHeader" HorizontalAlignment="Right" />
+                    <Grid Grid.Column="4" ColumnDefinitions="52,52,86" IsVisible="{Binding !IsComparing}">
+                        <TextBlock Grid.Column="0" Text="Min" Classes="columnHeader" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="1" Text="Max" Classes="columnHeader" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="2" Text="Module" Classes="columnHeader" Margin="10,0,0,0" />
+                    </Grid>
+                    <Grid x:Name="ComparisonHeader" Grid.Column="4" ColumnDefinitions="58,58,58,58,58,58,64" IsVisible="{Binding IsComparing}"
+                          ToolTip.Tip="A = the replayed recording, B = the one compared with; over each whole recording">
+                        <TextBlock Grid.Column="0" Text="A min" Classes="columnHeader" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="1" Text="A max" Classes="columnHeader" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="2" Text="A avg" Classes="columnHeader" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="3" Text="B min" Classes="columnHeader" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="4" Text="B max" Classes="columnHeader" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="5" Text="B avg" Classes="columnHeader" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="6" Text="B−A" Classes="columnHeader" HorizontalAlignment="Right"
+                                   ToolTip.Tip="B's average minus A's average" />
+                    </Grid>
+                </Grid>
+                <Grid>
+                    <TextBlock x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center"
+                               TextAlignment="Center" TextWrapping="Wrap" Margin="24"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               IsVisible="{Binding Rows.Count, Converter={x:Static conv:DisplayConverters.IsZero}}"
+                               Text="Pick a preset or press + Add readings. Then connect to the car (or the demo) on the Vehicle page and press Start." />
+                    <ListBox x:Name="ReadingsTable" ItemsSource="{Binding Rows}" Background="Transparent">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate x:DataType="live:LiveReadingRowViewModel">
+                                <Border x:Name="ReadingRow" Background="Transparent">
+                                    <Border.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="Mark as checked on my car" IsVisible="{Binding IsUnverified}" Click="OnMarkChecked" />
+                                            <MenuItem Header="Mark as not checked" IsVisible="{Binding IsChecked}" Click="OnMarkChecked" />
+                                            <MenuItem Header="Remove" Click="OnRemoveRow" />
+                                        </ContextMenu>
+                                    </Border.ContextMenu>
+                                    <Grid ColumnDefinitions="36,*,20,100,Auto">
+                                        <CheckBox x:Name="GraphTick" Grid.Column="0" MinWidth="0" Padding="0" VerticalAlignment="Center"
+                                                  ToolTip.Tip="Show on the graph (up to 4)"
+                                                  IsChecked="{Binding IsGraphed, Mode=OneWay}" Click="OnGraphTick" />
+                                        <TextBlock x:Name="ReadingName" Grid.Column="1" Classes="cell" Text="{Binding Name}" ToolTip.Tip="{Binding Name}"
+                                                   TextWrapping="WrapWithOverflow" TextTrimming="None" Margin="0,0,6,0" />
+                                        <TextBlock x:Name="UnverifiedMark" Grid.Column="2" Classes="unverified" IsVisible="{Binding IsUnverified}" />
+                                        <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4">
+                                            <TextBlock x:Name="ValueText" Classes="cell number value" FontWeight="SemiBold"
+                                                       Classes.problem="{Binding Status, Converter={x:Static conv:LiveConverters.IsProblem}}"
+                                                       Text="{Binding ValueText}" />
+                                            <TextBlock Classes="cell quiet" Text="{Binding Units}"
+                                                       IsVisible="{Binding Status, Converter={x:Static conv:LiveConverters.IsNotProblem}}" />
+                                        </StackPanel>
+                                        <Grid Grid.Column="4" ColumnDefinitions="52,52,86" IsVisible="{Binding !IsCompared}">
+                                            <TextBlock Grid.Column="0" Classes="cell number quiet"
+                                                       Text="{Binding Min, Converter={x:Static conv:LiveConverters.Number}}" />
+                                            <TextBlock Grid.Column="1" Classes="cell number quiet"
+                                                       Text="{Binding Max, Converter={x:Static conv:LiveConverters.Number}}" />
+                                            <TextBlock Grid.Column="2" Classes="cell quiet" Margin="10,0,0,0" Text="{Binding ModuleName}"
+                                                       TextWrapping="WrapWithOverflow" MaxLines="2" ToolTip.Tip="{Binding ModuleName}" />
+                                        </Grid>
+                                        <Panel Grid.Column="4" IsVisible="{Binding IsCompared}">
+                                            <Grid x:Name="ComparisonCells" ColumnDefinitions="58,58,58,58,58,58,64"
+                                                  DataContext="{Binding Comparison}" x:DataType="live:ComparisonRow">
+                                                <TextBlock Grid.Column="0" Classes="cell number quiet" Text="{Binding MinAText}" />
+                                                <TextBlock Grid.Column="1" Classes="cell number quiet" Text="{Binding MaxAText}" />
+                                                <TextBlock Grid.Column="2" Classes="cell number" Text="{Binding AvgAText}" />
+                                                <TextBlock Grid.Column="3" Classes="cell number quiet" Text="{Binding MinBText}" />
+                                                <TextBlock Grid.Column="4" Classes="cell number quiet" Text="{Binding MaxBText}" />
+                                                <TextBlock Grid.Column="5" Classes="cell number" Text="{Binding AvgBText}" />
+                                                <TextBlock Grid.Column="6" Classes="cell number" FontWeight="SemiBold" Text="{Binding DiffAvgText}" />
+                                            </Grid>
+                                        </Panel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+            </DockPanel>
+
+            <GridSplitter Grid.Column="1" Background="Transparent" ResizeDirection="Columns" />
+
+            <DockPanel Grid.Column="2">
+                <!-- Injector balance: only when the four injector corrections are in the table. Above the graph, so the graph keeps its width. -->
+                <Border x:Name="InjectorBalancePanel" DockPanel.Dock="Top" Margin="0,0,0,8" Padding="10,8" CornerRadius="6" BorderThickness="1"
+                        DataContext="{Binding InjectorBalance}" x:DataType="live:InjectorBalanceViewModel"
+                        Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+                        BorderBrush="{DynamicResource CardStrokeBrush}" IsVisible="{Binding IsVisible}">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="Injector balance" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                        <TextBlock DockPanel.Dock="Top" Classes="quiet" TextWrapping="Wrap" Margin="0,2,0,6"
+                                   Text="Corrections the engine applies per cylinder; one far from the others may point to that injector." />
+                        <ItemsControl x:Name="InjectorBars" ItemsSource="{Binding Bars}" Height="160">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Rows="1" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="live:InjectorBar">
+                                    <Grid RowDefinitions="*,Auto,Auto,Auto">
+                                        <views:BalanceBar Grid.Row="0" Fraction="{Binding Fraction}" IsHighlighted="{Binding IsFurthest}"
+                                                          IsEmpty="{Binding Value, Converter={x:Static ObjectConverters.IsNull}}" />
+                                        <TextBlock Grid.Row="1" Text="{Binding Label}" Classes="quiet" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                                        <TextBlock Grid.Row="2" x:Name="BarValue" Text="{Binding ValueText}" HorizontalAlignment="Center"
+                                                   FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                                   FontWeight="{Binding IsFurthest, Converter={x:Static conv:LiveConverters.BoldIf}}" />
+                                        <TextBlock Grid.Row="3" x:Name="BarUnits" Text="{Binding UnitsText}" Classes="quiet"
+                                                   HorizontalAlignment="Center" FontSize="11" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </DockPanel>
+                </Border>
+                <Border CornerRadius="6" BorderThickness="1" Padding="4" ClipToBounds="True"
+                        Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+                        BorderBrush="{DynamicResource CardStrokeBrush}">
+                    <views:LiveGraph x:Name="Graph" Series="{Binding GraphedRows}" Replay="{Binding Replay}" />
+                </Border>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</UserControl>

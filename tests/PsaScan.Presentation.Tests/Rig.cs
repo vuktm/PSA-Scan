@@ -1,9 +1,12 @@
 using System.Text;
 using PsaScan.Core.Database;
+using PsaScan.Core.LiveData;
 using PsaScan.Core.Logging;
 using PsaScan.Core.Transport;
 using PsaScan.Core.Transport.Simulator;
 using PsaScan.Presentation;
+using PsaScan.Presentation.LiveData;
+using PsaScan.Presentation.Settings;
 
 namespace PsaScan.Presentation.Tests;
 
@@ -104,8 +107,36 @@ public sealed class Rig : IDisposable
     public FaultsViewModel Faults { get; }
     public LogViewModel LogVm { get; }
 
+    // ---- live data -------------------------------------------------------------------------------------
+    private static readonly Lazy<ReadingCatalog> SharedLiveCatalog = new(() => ReadingCatalog.Load(RealData, B78Folder));
+    public static string B78Folder => Path.Combine(RealData, "vehicles", "citroen-c4-picasso-b78");
+    public static ReadingCatalog LiveCatalog => SharedLiveCatalog.Value;
+    public LiveDataViewModel LiveData { get; }
+    public UserSettingsStore Settings { get; }
+    public string SettingsFolder => Path.Combine(_temp, "settings");
+    public string RecordingsFolder => Path.Combine(_temp, "recordings");
+    /// <summary>What the live page's "Replay…" picker returns.</summary>
+    public string? PickedRecording { get; set; }
+    /// <summary>Suggestions the live page offered when asking for a recording name.</summary>
+    public List<string> NameSuggestions { get; } = new();
+    /// <summary>For each ask: was it made inside the view-model's dispatch (the "UI thread")?</summary>
+    public List<bool> NameAskedInDispatch { get; } = new();
+    /// <summary>When set, the name box waits for this task before answering.</summary>
+    public Task? NameBoxGate { get; set; }
+    [ThreadStatic] private static bool _inDispatch;
+    /// <summary>True while the current thread runs work the live view-model dispatched (its "UI thread").</summary>
+    public static bool InDispatch => _inDispatch;
+    /// <summary>What the name box answers: null = Cancel. Default: accept the suggestion.</summary>
+    public Func<string, string?> NameAnswer { get; set; } = s => s;
+    /// <summary>Number of times the live view-model dispatched work to the "UI thread".</summary>
+    public int LiveDispatches => Volatile.Read(ref _liveDispatches);
+    private int _liveDispatches;
+
+    /// <param name="live">Wrap the simulator in a LiveSimulatorChannel (moving values for 01/21/22 requests).</param>
+    /// <param name="wrap">Wraps the (live) simulator channel, e.g. to hide PIDs or unplug the adapter.</param>
     public Rig(bool realDatabase = false, bool gated = false, Func<ConnectionSettings, IDiagnosticChannel>? factory = null,
-        DocsSearchRules? rules = null)
+        DocsSearchRules? rules = null, bool live = false, TimeProvider? clock = null,
+        Func<IDiagnosticChannel, IDiagnosticChannel>? wrap = null, Func<string, Stream>? openRecordingFile = null)
     {
         Catalog = DtcCatalog.Load(Path.Combine(RealData, "dtc", "generic.json"));
         Database = realDatabase ? VehicleDatabase.LoadFrom(RealData) : BuildTestDatabase();
@@ -119,13 +150,29 @@ public sealed class Rig : IDisposable
         Func<ConnectionSettings, IDiagnosticChannel> f = factory ?? (_ =>
         {
             IDiagnosticChannel ch = new SimulatorChannel(Recording);
+            if (live) ch = new LiveSimulatorChannel(ch, LiveCatalog, clock);
+            if (wrap is not null) ch = wrap(ch);
             if (gated) ch = Gate = new GateChannel(ch);
             return ch;
         });
         Action<Action> dispatch = a => a();
         Connection = new ConnectionViewModel(Database, Log, f, () => new[] { "COM3", "COM4" });
-        Faults = new FaultsViewModel(Connection, Catalog, Saver, s => { Confirms.Add(s); return Task.FromResult(ConfirmAnswer); }, dispatch, rules);
         LogVm = new LogViewModel(Log, Saver, dispatch);
+
+        Settings = new UserSettingsStore(SettingsFolder);
+        Faults = new FaultsViewModel(Connection, Catalog, Saver, s => { Confirms.Add(s); return Task.FromResult(ConfirmAnswer); }, dispatch, rules, Settings, LiveCatalog);
+        LiveData = new LiveDataViewModel(Connection, LiveCatalog, Settings,
+            LivePresets.Load(Path.Combine(B78Folder, "live-presets.json")), EcuSupplierMap.Load(B78Folder),
+            RecordingsFolder, Saver, () => Task.FromResult(PickedRecording),
+            async s =>
+            {
+                NameSuggestions.Add(s);
+                NameAskedInDispatch.Add(_inDispatch);
+                if (NameBoxGate is { } gate) await gate;
+                return NameAnswer(s);
+            },
+            a => { Interlocked.Increment(ref _liveDispatches); var was = _inDispatch; _inDispatch = true; try { a(); } finally { _inDispatch = was; } },
+            clock, openRecordingFile);
     }
 
     private void AddExchange(ushort req, ushort resp, byte[] q, byte[] a)

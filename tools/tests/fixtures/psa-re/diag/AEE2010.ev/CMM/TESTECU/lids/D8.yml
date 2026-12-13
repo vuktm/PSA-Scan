@@ -1,0 +1,19 @@
+lid: 0xD8
+name: 'LID_D8'
+kind: 'live'
+access: 'read'
+length: 2
+params:
+  ADDITIVE_LEVEL:
+    bits: '1.7-2.0'
+    comment:
+      en: 'Additive level'
+    type: 'uint'
+    units: 'ml'
+alternatives:
+  - note:
+      en: 'Other reading of the same bytes'
+    params:
+      ADDITIVE_LEVEL:
+        bits: '1.7-1.0'
+        type: 'uint'

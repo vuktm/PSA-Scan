@@ -6,3 +6,4 @@ obj/
 TestResults/
 *.log
 .superpowers/
+__pycache__/

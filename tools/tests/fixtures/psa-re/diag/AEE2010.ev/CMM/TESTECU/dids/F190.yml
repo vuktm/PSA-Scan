@@ -1,0 +1,11 @@
+did: 0xF190
+name: 'VIN'
+kind: 'live'
+access: 'read'
+length: null
+mapped:
+  params:
+    SOMETHING:
+      comment:
+        en: 'Something mapped'
+      type: 'uint'

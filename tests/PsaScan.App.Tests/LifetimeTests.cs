@@ -26,7 +26,7 @@ public class LifetimeTests
         var channel = new FakeChannel();
         var shell = CompositionRoot.Build(
             TestShell.DataRoot, new NullFileSaver(), _ => Task.FromResult(false),
-            action => action(), () => Array.Empty<string>(), _ => channel);
+            action => action(), () => Array.Empty<string>(), _ => channel, userFolder: TestShell.UserFolder);
         var window = new MainWindow(shell);
         window.Show();
         Dispatcher.UIThread.RunJobs();

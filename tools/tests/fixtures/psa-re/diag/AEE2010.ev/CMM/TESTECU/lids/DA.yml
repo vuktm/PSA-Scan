@@ -1,0 +1,11 @@
+lid: 0xDA
+name: 'LID_DA'
+kind: 'live'
+access: 'write'
+length: 1
+params:
+  TARGET:
+    bits: '1.7-1.0'
+    comment:
+      en: 'Write-only target'
+    type: 'uint'

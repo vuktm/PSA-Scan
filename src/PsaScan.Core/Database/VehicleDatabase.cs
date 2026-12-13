@@ -57,7 +57,7 @@ public class VehicleDatabase
                 modules.Add(module);
             }
         }
-        return new VehicleProfile(id, name, patterns, modules);
+        return new VehicleProfile(id, name, patterns, modules, string.IsNullOrWhiteSpace(dto.ShortName) ? null : dto.ShortName.Trim());
     }
 
     private static ModuleDefinition LoadModule(string file)
@@ -124,6 +124,7 @@ public class VehicleDatabase
         public string? Id { get; set; }
         public string? Name { get; set; }
         public List<string>? VinPatterns { get; set; }
+        public string? ShortName { get; set; }
     }
 
     private sealed class ModuleDto

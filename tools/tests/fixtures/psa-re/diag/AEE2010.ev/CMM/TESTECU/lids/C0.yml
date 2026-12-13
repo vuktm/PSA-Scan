@@ -1,0 +1,11 @@
+lid: 0xC0
+name: 'LID_C0'
+kind: 'config'
+access: 'read-write'
+length: 1
+params:
+  CODING:
+    bits: '1.7-1.0'
+    comment:
+      en: 'Coding byte'
+    type: 'uint'

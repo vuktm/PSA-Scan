@@ -14,6 +14,9 @@
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.23" />
     <!-- The built-in Docs viewer: the system web view (WebView2, WKWebView, WebKitGTK/WPE). MIT licence from 11.4.0. -->
     <PackageReference Include="Avalonia.Controls.WebView" Version="11.4.1" />
+    <!-- The Live data graph. MIT licence. 5.0.56 is the last release on Avalonia 11 + SkiaSharp 2.88 (what Avalonia 11.3
+         ships); 5.1.57/58 need SkiaSharp 3 and 5.1.59+ needs Avalonia 12. -->
+    <PackageReference Include="ScottPlot.Avalonia" Version="5.0.56" />
   </ItemGroup>
   <ItemGroup>
     <!-- Kestrel, for the Docs page's private web server (no http.sys, so no admin rights or URL reservations on Windows). -->

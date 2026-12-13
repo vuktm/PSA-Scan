@@ -58,7 +58,7 @@ public partial class MainWindow : Window
 
     private async Task CloseAfterShutdownAsync(ShellViewModel shell)
     {
-        var close = Observed(() => shell.Connection.CloseConnectionAsync());
+        var close = Observed(shell.ShutdownAsync); // no recording name box while closing
         var stopDocs = Observed(() => _docs?.DisposeAsync().AsTask() ?? Task.CompletedTask);
         try
         {

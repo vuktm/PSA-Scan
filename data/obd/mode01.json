@@ -1,0 +1,492 @@
+{
+  "moduleId": "engine",
+  "ecuModel": null,
+  "source": "SAE J1979 (public PID table)",
+  "readings": [
+    {
+      "id": "obd.0104",
+      "name": "Calculated engine load",
+      "group": "Basics",
+      "service": "obd01",
+      "identifier": "0x04",
+      "recordLength": 1,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "load",
+          "displayName": "Calculated engine load",
+          "bits": "1.7-1.0",
+          "type": "uint",
+          "factor": 0.392157,
+          "offset": 0,
+          "units": "%",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.0105",
+      "name": "Engine coolant temperature",
+      "group": "Basics",
+      "service": "obd01",
+      "identifier": "0x05",
+      "recordLength": 1,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "coolantTemp",
+          "displayName": "Engine coolant temperature",
+          "bits": "1.7-1.0",
+          "type": "uint",
+          "factor": 1,
+          "offset": -40,
+          "units": "°C",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.010B",
+      "name": "Intake manifold absolute pressure",
+      "group": "Basics",
+      "service": "obd01",
+      "identifier": "0x0B",
+      "recordLength": 1,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "map",
+          "displayName": "Intake manifold absolute pressure",
+          "bits": "1.7-1.0",
+          "type": "uint",
+          "factor": 1,
+          "offset": 0,
+          "units": "kPa",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.010C",
+      "name": "Engine speed",
+      "group": "Basics",
+      "service": "obd01",
+      "identifier": "0x0C",
+      "recordLength": 2,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "rpm",
+          "displayName": "Engine speed",
+          "bits": "1.7-2.0",
+          "type": "uint",
+          "factor": 0.25,
+          "offset": 0,
+          "units": "rpm",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.010D",
+      "name": "Vehicle speed",
+      "group": "Basics",
+      "service": "obd01",
+      "identifier": "0x0D",
+      "recordLength": 1,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "speed",
+          "displayName": "Vehicle speed",
+          "bits": "1.7-1.0",
+          "type": "uint",
+          "factor": 1,
+          "offset": 0,
+          "units": "km/h",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.010F",
+      "name": "Intake air temperature",
+      "group": "Basics",
+      "service": "obd01",
+      "identifier": "0x0F",
+      "recordLength": 1,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "intakeTemp",
+          "displayName": "Intake air temperature",
+          "bits": "1.7-1.0",
+          "type": "uint",
+          "factor": 1,
+          "offset": -40,
+          "units": "°C",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.0110",
+      "name": "Mass air flow rate",
+      "group": "Basics",
+      "service": "obd01",
+      "identifier": "0x10",
+      "recordLength": 2,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "maf",
+          "displayName": "Mass air flow rate",
+          "bits": "1.7-2.0",
+          "type": "uint",
+          "factor": 0.01,
+          "offset": 0,
+          "units": "g/s",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.0111",
+      "name": "Throttle position",
+      "group": "Basics",
+      "service": "obd01",
+      "identifier": "0x11",
+      "recordLength": 1,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "throttle",
+          "displayName": "Throttle position",
+          "bits": "1.7-1.0",
+          "type": "uint",
+          "factor": 0.392157,
+          "offset": 0,
+          "units": "%",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.011F",
+      "name": "Run time since engine start",
+      "group": "Basics",
+      "service": "obd01",
+      "identifier": "0x1F",
+      "recordLength": 2,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "runTime",
+          "displayName": "Run time since engine start",
+          "bits": "1.7-2.0",
+          "type": "uint",
+          "factor": 1,
+          "offset": 0,
+          "units": "s",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.0122",
+      "name": "Fuel rail pressure (relative to manifold)",
+      "group": "Fuel",
+      "service": "obd01",
+      "identifier": "0x22",
+      "recordLength": 2,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "fuelRailRel",
+          "displayName": "Fuel rail pressure (relative to manifold)",
+          "bits": "1.7-2.0",
+          "type": "uint",
+          "factor": 0.00079,
+          "offset": 0,
+          "units": "bar",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.0123",
+      "name": "Fuel rail gauge pressure",
+      "group": "Fuel",
+      "service": "obd01",
+      "identifier": "0x23",
+      "recordLength": 2,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "fuelRailGauge",
+          "displayName": "Fuel rail gauge pressure",
+          "bits": "1.7-2.0",
+          "type": "uint",
+          "factor": 0.1,
+          "offset": 0,
+          "units": "bar",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.012C",
+      "name": "Commanded EGR",
+      "group": "Basics",
+      "service": "obd01",
+      "identifier": "0x2C",
+      "recordLength": 1,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "egrCommanded",
+          "displayName": "Commanded EGR",
+          "bits": "1.7-1.0",
+          "type": "uint",
+          "factor": 0.392157,
+          "offset": 0,
+          "units": "%",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.012D",
+      "name": "EGR error",
+      "group": "Basics",
+      "service": "obd01",
+      "identifier": "0x2D",
+      "recordLength": 1,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "egrError",
+          "displayName": "EGR error",
+          "bits": "1.7-1.0",
+          "type": "uint",
+          "factor": 0.78125,
+          "offset": -100,
+          "units": "%",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.012F",
+      "name": "Fuel tank level input",
+      "group": "Basics",
+      "service": "obd01",
+      "identifier": "0x2F",
+      "recordLength": 1,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "fuelLevel",
+          "displayName": "Fuel tank level input",
+          "bits": "1.7-1.0",
+          "type": "uint",
+          "factor": 0.392157,
+          "offset": 0,
+          "units": "%",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.0131",
+      "name": "Distance travelled since codes cleared",
+      "group": "Basics",
+      "service": "obd01",
+      "identifier": "0x31",
+      "recordLength": 2,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "distSinceClear",
+          "displayName": "Distance travelled since codes cleared",
+          "bits": "1.7-2.0",
+          "type": "uint",
+          "factor": 1,
+          "offset": 0,
+          "units": "km",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.0133",
+      "name": "Absolute barometric pressure",
+      "group": "Basics",
+      "service": "obd01",
+      "identifier": "0x33",
+      "recordLength": 1,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "baro",
+          "displayName": "Absolute barometric pressure",
+          "bits": "1.7-1.0",
+          "type": "uint",
+          "factor": 1,
+          "offset": 0,
+          "units": "kPa",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.0142",
+      "name": "Control module voltage",
+      "group": "Basics",
+      "service": "obd01",
+      "identifier": "0x42",
+      "recordLength": 2,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "moduleVoltage",
+          "displayName": "Control module voltage",
+          "bits": "1.7-2.0",
+          "type": "uint",
+          "factor": 0.001,
+          "offset": 0,
+          "units": "V",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.0146",
+      "name": "Ambient air temperature",
+      "group": "Basics",
+      "service": "obd01",
+      "identifier": "0x46",
+      "recordLength": 1,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "ambientTemp",
+          "displayName": "Ambient air temperature",
+          "bits": "1.7-1.0",
+          "type": "uint",
+          "factor": 1,
+          "offset": -40,
+          "units": "°C",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.0149",
+      "name": "Accelerator pedal position D",
+      "group": "Basics",
+      "service": "obd01",
+      "identifier": "0x49",
+      "recordLength": 1,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "pedalD",
+          "displayName": "Accelerator pedal position D",
+          "bits": "1.7-1.0",
+          "type": "uint",
+          "factor": 0.392157,
+          "offset": 0,
+          "units": "%",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.015C",
+      "name": "Engine oil temperature",
+      "group": "Basics",
+      "service": "obd01",
+      "identifier": "0x5C",
+      "recordLength": 1,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "oilTemp",
+          "displayName": "Engine oil temperature",
+          "bits": "1.7-1.0",
+          "type": "uint",
+          "factor": 1,
+          "offset": -40,
+          "units": "°C",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.0159",
+      "name": "Fuel rail absolute pressure",
+      "group": "Fuel",
+      "service": "obd01",
+      "identifier": "0x59",
+      "recordLength": 2,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "fuelRailAbs",
+          "displayName": "Fuel rail absolute pressure",
+          "bits": "1.7-2.0",
+          "type": "uint",
+          "factor": 0.1,
+          "offset": 0,
+          "units": "bar",
+          "values": {}
+        }
+      ]
+    },
+    {
+      "id": "obd.015E",
+      "name": "Engine fuel rate",
+      "group": "Basics",
+      "service": "obd01",
+      "identifier": "0x5E",
+      "recordLength": 2,
+      "verified": true,
+      "notes": null,
+      "params": [
+        {
+          "name": "fuelRate",
+          "displayName": "Engine fuel rate",
+          "bits": "1.7-2.0",
+          "type": "uint",
+          "factor": 0.05,
+          "offset": 0,
+          "units": "L/h",
+          "values": {}
+        }
+      ]
+    }
+  ],
+  "identification": []
+}

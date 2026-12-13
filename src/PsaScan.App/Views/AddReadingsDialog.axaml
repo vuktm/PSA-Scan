@@ -1,0 +1,91 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:live="using:PsaScan.Presentation.LiveData"
+        xmlns:conv="using:PsaScan.App.Converters"
+        x:Class="PsaScan.App.Views.AddReadingsDialog"
+        x:DataType="live:AddReadingsViewModel"
+        Title="Add readings"
+        Width="860" Height="580" MinWidth="620" MinHeight="400"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <!-- DataContext: AddReadingsViewModel. Modules on the left, a searchable reading list on the right; tick, then Add. -->
+    <Window.Styles>
+        <Style Selector="TextBlock.columnHeader">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+        </Style>
+        <Style Selector="TextBlock.unverified">
+            <Setter Property="Text" Value="⚠" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="ToolTip.Tip" Value="From the public PSA-RE list, not yet checked on your car" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </Window.Styles>
+
+    <DockPanel Margin="16">
+        <!-- ===== Buttons and legend ===== -->
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                <Button x:Name="AddButton" Content="Add" Classes="accent" MinWidth="90" IsDefault="True" Click="OnAdd" />
+                <Button x:Name="CancelButton" Content="Cancel" MinWidth="90" IsCancel="True" Click="OnCancel" />
+            </StackPanel>
+            <TextBlock VerticalAlignment="Center" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       Text="⚠ = from the public PSA-RE list, not yet checked on your car. Tick readings in any module, then press Add." />
+        </DockPanel>
+
+        <!-- ===== Modules ===== -->
+        <DockPanel DockPanel.Dock="Left" Width="210" Margin="0,0,12,0">
+            <TextBlock DockPanel.Dock="Top" Text="Module" Classes="columnHeader" Margin="4,0,0,6" />
+            <ListBox x:Name="ModuleList" ItemsSource="{Binding Modules}"
+                     SelectedItem="{Binding SelectedModule, Mode=TwoWay}"
+                     Background="Transparent" BorderThickness="0">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="live:AddReadingsModule">
+                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}" />
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </DockPanel>
+
+        <!-- ===== Readings ===== -->
+        <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                <CheckBox x:Name="ShowRawBox" DockPanel.Dock="Right" Margin="12,0,0,0" Content="Show raw values"
+                          ToolTip.Tip="Also list readings that are only raw bytes or text"
+                          IsChecked="{Binding ShowRawValues, Mode=TwoWay}" />
+                <TextBox x:Name="SearchBox" Watermark="Search readings (e.g. soot, rail, coolant)"
+                         Text="{Binding SearchText, Mode=TwoWay}" />
+            </DockPanel>
+            <Grid DockPanel.Dock="Top" ColumnDefinitions="36,*,28,200" Margin="12,0,24,4">
+                <TextBlock Grid.Column="1" Text="Reading" Classes="columnHeader" />
+                <TextBlock Grid.Column="3" Text="Group" Classes="columnHeader" />
+            </Grid>
+            <TextBlock DockPanel.Dock="Bottom" Classes="statusLine" FontSize="12"
+                       Text="{Binding SelectedModule, Converter={x:Static conv:LiveConverters.ModuleNote}}"
+                       IsVisible="{Binding SelectedModule, Converter={x:Static conv:LiveConverters.HasModuleNote}}" />
+            <ListBox x:Name="ReadingList" ItemsSource="{Binding VisibleReadings}">
+                <ListBox.ItemTemplate>
+                    <DataTemplate x:DataType="live:AddReadingItem">
+                        <!-- The whole row is the tick box: click anywhere on it to pick the reading. -->
+                        <CheckBox x:Name="PickBox" IsChecked="{Binding IsSelected, Mode=TwoWay}" IsEnabled="{Binding !AlreadyAdded}"
+                                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                            <Grid ColumnDefinitions="*,28,200">
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <TextBlock x:Name="ReadingName" Text="{Binding Name}" TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    <TextBlock Text="(already on the page)" FontSize="11" IsVisible="{Binding AlreadyAdded}"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock x:Name="UnverifiedMark" Grid.Column="1" Classes="unverified" IsVisible="{Binding IsUnverified}" />
+                                <TextBlock Grid.Column="2" Text="{Binding Group}" TextTrimming="CharacterEllipsis" FontSize="12"
+                                           VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                            </Grid>
+                        </CheckBox>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </DockPanel>
+    </DockPanel>
+</Window>

@@ -1,0 +1,11 @@
+lid: 0x80
+name: 'LID_80'
+kind: 'identification'
+access: 'read'
+length: 4
+params:
+  SOFTWARE_VERSION:
+    bits: '1.7-4.0'
+    comment:
+      en: 'Software version'
+    type: 'str'

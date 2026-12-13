@@ -34,7 +34,7 @@ public class MainWindowTests
 
         var enabled = Enumerable.Range(0, nav.ItemCount)
             .Select(i => nav.ContainerFromIndex(i)!.IsEnabled).ToList();
-        enabled.Should().Equal(true, true, false, false, false, true, true, true);
+        enabled.Should().Equal(true, true, true, false, false, true, true, true);
         window.Close();
     }
 

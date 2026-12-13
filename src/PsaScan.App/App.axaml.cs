@@ -42,7 +42,9 @@ public partial class App : Application
                 new AvaloniaFileSaver(() => window),
                 dialogs.ConfirmAsync,
                 action => Dispatcher.UIThread.Invoke(action),
-                () => SerialPort.GetPortNames());
+                () => SerialPort.GetPortNames(),
+                pickRecording: () => dialogs.PickRecordingAsync(CompositionRoot.RecordingsFolder(CompositionRoot.DefaultUserFolder)),
+                askRecordingName: dialogs.AskRecordingNameAsync);
         }
         catch (Exception ex)
         {

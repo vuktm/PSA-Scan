@@ -1,0 +1,16 @@
+{
+  "commit": "b4f092cdd1f8001bb20d1d11861ddaf6c6c76ef2",
+  "car": "B78",
+  "phase": "phase1",
+  "modules": {
+    "engine": { "node": "CMM", "models": ["EDC17C10_BR2", "HDI_SID807_BR2"] },
+    "bsi": { "node": "BSI", "models": ["BSI2010"] },
+    "abs-esp": { "node": "ABS", "models": ["ESP90"] },
+    "gearbox": { "node": "BVA", "models": ["BVA_AM6_AT6_UDS"] },
+    "cluster": { "node": "CMB", "models": ["CLUSTER_UDS", "CIROCCO"] },
+    "climate": { "node": "CLIM_AV", "models": ["BCC"] },
+    "airbag": { "nodeNameContains": "airbag" },
+    "steering-column": { "node": "CVM", "models": ["CVM", "CVM_2"] },
+    "power-steering": { "node": "DAE", "models": ["DAE_BVH2"] }
+  }
+}

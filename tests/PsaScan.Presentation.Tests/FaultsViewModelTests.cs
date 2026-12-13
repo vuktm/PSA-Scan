@@ -113,6 +113,20 @@ public class FaultsViewModelTests
     }
 
     [Fact]
+    public async Task SaveReport_ListsReadingsCheckedOnThisCar()
+    {
+        using var rig = await Connected();
+        await rig.Faults.ScanAllCommand.ExecuteAsync(null);
+        var id = Rig.LiveCatalog.Standard.First().Id;
+        rig.Settings.SetChecked(id, true);
+
+        await rig.Faults.SaveReportCommand.ExecuteAsync(null);
+
+        var text = rig.Saver.Saved.Should().ContainSingle().Subject.Content;
+        text.Should().Contain("Readings checked on this car").And.Contain(id).And.NotContain("None yet");
+    }
+
+    [Fact]
     public async Task Disconnect_DisabledMidScan()
     {
         using var rig = await Connected(gated: true);

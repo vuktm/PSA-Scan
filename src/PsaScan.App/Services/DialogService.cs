@@ -80,6 +80,18 @@ public sealed class DialogService
         return files.Count > 0 ? files[0].TryGetLocalPath() : null;
     }
 
+    public async Task<string?> PickTrafficLogAsync()
+    {
+        var top = _owner() ?? throw new InvalidOperationException("The main window is not open.");
+        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Open a PSA Scan traffic log",
+            AllowMultiple = false,
+            FileTypeFilter = new[] { new FilePickerFileType("Traffic log") { Patterns = new[] { "*.json" } } },
+        });
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+    }
+
     private Task<bool> ShowDialogAsync(ConfirmDialog dialog) =>
         ShowAsync(dialog, () => dialog.ShowDialog<bool>(_owner()!), () => dialog.Result);
 

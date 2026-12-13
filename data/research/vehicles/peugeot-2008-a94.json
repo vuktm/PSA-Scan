@@ -1,0 +1,27 @@
+{
+  "id": "peugeot-2008-a94-2017-bluehdi100",
+  "name": "Peugeot 2008 (A94) 2017 1.6 BlueHDi 100",
+  "year": 2017,
+  "powertrain": "1.6 BlueHDi 100 CP",
+  "architectureCandidate": "AEE2010.eco",
+  "status": "research",
+  "vinPatterns": [],
+  "verifiedModules": [],
+  "candidateModules": [
+    { "node": "CMM", "requestId": "6A8", "responseId": "688" },
+    { "node": "BSI", "requestId": "752", "responseId": "652" },
+    { "node": "ABS", "requestId": "6AD", "responseId": "68D" },
+    { "node": "RBG", "requestId": "744", "responseId": "644" },
+    { "node": "DAE", "requestId": "6B5", "responseId": "695" },
+    { "node": "CLIM_AV", "requestId": "76D", "responseId": "66D" },
+    { "node": "CMB", "requestId": "75F", "responseId": "65F" },
+    { "node": "BTEL", "requestId": "764", "responseId": "664" },
+    { "node": "RAD", "requestId": "760", "responseId": "660" },
+    { "node": "ADDGO", "requestId": "775", "responseId": "675" }
+  ],
+  "source": {
+    "repository": "https://github.com/prototux/PSA-RE",
+    "revision": "b4f092cdd1f8001bb20d1d11861ddaf6c6c76ef2",
+    "paths": ["cars/A9.yml", "nodes/AEE2010.eco.yml"]
+  }
+}

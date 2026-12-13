@@ -24,13 +24,14 @@
 
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="16" Margin="0,0,0,8">
             <Button x:Name="SaveButton" Content="Save log" MinWidth="110" Command="{Binding SaveCommand}" />
+            <Button Content="ECU report from saved log" Command="{Binding ExportIdentificationCommand}" />
             <CheckBox x:Name="AutoScroll" Content="Follow new lines" IsChecked="True" VerticalAlignment="Center" />
         </StackPanel>
 
         <StackPanel DockPanel.Dock="Bottom">
             <TextBlock Text="{Binding Status}" Classes="statusLine" />
             <TextBlock Classes="statusLine" FontSize="12"
-                       Text="→ sent to the car   ← answer from the car   ! error. Save the log and send it with any bug report." />
+                       Text="→ request   ← response   ! error. Logs may contain VINs and other vehicle data." />
         </StackPanel>
 
         <!-- Column headings -->

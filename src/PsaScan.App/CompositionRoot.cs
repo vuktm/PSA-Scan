@@ -33,6 +33,7 @@ public static class CompositionRoot
     /// <param name="pickRecording">Asks for a .psalive file to replay; default: none (returns null).</param>
     /// <param name="askRecordingName">The name box shown when a recording stops (gets the suggestion; null = Cancel,
     /// which keeps the suggestion); default: the suggestion, without asking.</param>
+    /// <param name="pickTrafficLog">Picks a saved log for offline identification evidence.</param>
     public static ShellViewModel Build(
         string dataRoot,
         IFileSaver saver,
@@ -42,7 +43,8 @@ public static class CompositionRoot
         Func<ConnectionSettings, IDiagnosticChannel>? channelFactory = null,
         string? userFolder = null,
         Func<Task<string?>>? pickRecording = null,
-        Func<string, Task<string?>>? askRecordingName = null)
+        Func<string, Task<string?>>? askRecordingName = null,
+        Func<Task<string?>>? pickTrafficLog = null)
     {
         var database = VehicleDatabase.LoadFrom(dataRoot);
         var catalog = DtcCatalog.LoadFolder(Path.Combine(dataRoot, "dtc"));
@@ -58,7 +60,7 @@ public static class CompositionRoot
         var user = userFolder ?? DefaultUserFolder;
         var settings = new UserSettingsStore(user);
         var faults = new FaultsViewModel(connection, catalog, saver, confirm, dispatch, docsRules, settings, readings);
-        var logVm = new LogViewModel(log, saver, dispatch);
+        var logVm = new LogViewModel(log, saver, dispatch, pickTrafficLog);
         var docs = new DocsViewModel(connection);
 
         var live = new LiveDataViewModel(connection, readings, settings,

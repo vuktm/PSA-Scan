@@ -1,0 +1,29 @@
+{
+  "id": "peugeot-expert-k0",
+  "name": "Peugeot Expert III (K0)",
+  "approximateYear": 2020,
+  "powertrain": null,
+  "architectureCandidate": "AEE2010.ev",
+  "status": "research",
+  "vinPatterns": [],
+  "verifiedModules": [],
+  "candidateModules": [
+    {
+      "node": "CMM",
+      "protocol": "uds",
+      "requestId": "6A8",
+      "responseId": "688",
+      "modelCandidates": ["CMM_MD1CS003", "DCM62", "CMM_DCM71", "EDC17C10_BR2", "EDC17C60"]
+    }
+  ],
+  "source": {
+    "repository": "https://github.com/prototux/PSA-RE",
+    "revision": "b4f092cdd1f8001bb20d1d11861ddaf6c6c76ef2",
+    "paths": [
+      "cars/K0.yml",
+      "diag/AEE2010.ev/CMM/CMM_MD1CS003",
+      "diag/AEE2010.full/CMM/DCM62",
+      "diag/AEE2010.ev/CMM/CMM_DCM71"
+    ]
+  }
+}

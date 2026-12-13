@@ -1,4 +1,5 @@
 using FluentAssertions;
+using System.Globalization;
 using PsaScan.Core.LiveData;
 using PsaScan.Presentation.LiveData;
 
@@ -70,8 +71,17 @@ public class ComparisonTests
     [InlineData(-0.001, "0", "0")]
     public void Figures_get_fewer_decimals_as_they_grow(double value, string text, string diffText)
     {
-        new ComparisonRow("r", "R", "u", value, value, value, null, null, null, true, false).AvgAText.Should().Be(text);
-        new ComparisonRow("r", "R", "u", null, null, 0, null, null, value, true, true).DiffAvgText.Should().Be(diffText);
+        var originalCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+            new ComparisonRow("r", "R", "u", value, value, value, null, null, null, true, false).AvgAText.Should().Be(text);
+            new ComparisonRow("r", "R", "u", null, null, 0, null, null, value, true, true).DiffAvgText.Should().Be(diffText);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
     }
 
     [Fact]

@@ -44,7 +44,8 @@ public partial class App : Application
                 action => Dispatcher.UIThread.Invoke(action),
                 () => SerialPort.GetPortNames(),
                 pickRecording: () => dialogs.PickRecordingAsync(CompositionRoot.RecordingsFolder(CompositionRoot.DefaultUserFolder)),
-                askRecordingName: dialogs.AskRecordingNameAsync);
+                askRecordingName: dialogs.AskRecordingNameAsync,
+                pickTrafficLog: dialogs.PickTrafficLogAsync);
         }
         catch (Exception ex)
         {

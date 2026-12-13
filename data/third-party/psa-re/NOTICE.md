@@ -22,3 +22,9 @@ layout of records that list alternative layouts.
 **Caveat:** This data is probably derived from manufacturer diagnostic data, though PSA-RE does not
 say so. It has not been verified: every reading is marked `verified: false` and shown with a ⚠ in
 the app until it is checked on a real car.
+
+The Peugeot development branch also references this revision in its research
+profiles under `data/research/vehicles/`. They summarize selected vehicle,
+node and addressing metadata for A94 and K0. The offline ECU identification
+report follows the documented F0FE field layout for CMM_MD1CS003, DCM62 and
+CMM_DCM71. These research definitions have not been verified on either Peugeot.

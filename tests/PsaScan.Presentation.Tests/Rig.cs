@@ -157,10 +157,10 @@ public sealed class Rig : IDisposable
         });
         Action<Action> dispatch = a => a();
         Connection = new ConnectionViewModel(Database, Log, f, () => new[] { "COM3", "COM4" });
-        Faults = new FaultsViewModel(Connection, Catalog, Saver, s => { Confirms.Add(s); return Task.FromResult(ConfirmAnswer); }, dispatch, rules);
         LogVm = new LogViewModel(Log, Saver, dispatch);
 
         Settings = new UserSettingsStore(SettingsFolder);
+        Faults = new FaultsViewModel(Connection, Catalog, Saver, s => { Confirms.Add(s); return Task.FromResult(ConfirmAnswer); }, dispatch, rules, Settings, LiveCatalog);
         LiveData = new LiveDataViewModel(Connection, LiveCatalog, Settings,
             LivePresets.Load(Path.Combine(B78Folder, "live-presets.json")), EcuSupplierMap.Load(B78Folder),
             RecordingsFolder, Saver, () => Task.FromResult(PickedRecording),

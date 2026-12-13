@@ -10,6 +10,7 @@ This is Plan 1 of the project. It can currently:
 - Read the VIN.
 - Save a fault report.
 - Record a traffic log of everything sent to and from the adapter.
+- Show live data (see below), and record and replay it.
 - Run in a simulator mode, so you can try the app without a car.
 - Show the car's workshop documents on the **Docs** page (see below), and open the repair information for a fault code with one click.
 
@@ -67,6 +68,22 @@ The **Docs** page is [Citroën ServiceBook](https://github.com/wardy-uk1/Citroen
 - Keep the `servicebook` folder next to the program, as with `data`.
 
 ServiceBook's screens are copied into `servicebook/` by `tools/update-servicebook.sh`; change them in the ServiceBook repository, then run the script again.
+
+## Live data
+
+The **Live data** page shows what the car is reporting right now, as a table and a graph. Pick a preset (Basics, DPF, Injectors) or add your own readings, record a drive (with flag marks), replay it later and export it as CSV. Standard OBD readings and readings from PSA-RE both work; PSA-RE readings show ⚠ until you tick **Mark as checked on my car**. Checked readings are listed in the saved fault report. Choose **Simulator** on the Vehicle page to try it without a car. Live data only reads: it sends nothing but diagnostic read requests.
+
+## Updating the reading data
+
+The files under `data/vehicles/citroen-c4-picasso-b78/readings/` are generated, so do not edit them by hand. To regenerate them you need Python 3 with PyYAML and a checkout of [PSA-RE](https://github.com/prototux/PSA-RE) at the commit pinned in `tools/psa-re-import.json` (`b4f092cdd1f8001bb20d1d11861ddaf6c6c76ef2`):
+
+```
+git clone https://github.com/prototux/PSA-RE.git ../PSA-RE
+git -C ../PSA-RE checkout b4f092cdd1f8001bb20d1d11861ddaf6c6c76ef2
+python3 tools/import-psa-re.py --psa-re ../PSA-RE --config tools/psa-re-import.json --out data/vehicles/citroen-c4-picasso-b78
+```
+
+This rewrites the `readings` folder completely. To move to a newer PSA-RE commit, change `commit` in `tools/psa-re-import.json`, re-run, and update `data/third-party/psa-re/NOTICE.md`. Every imported reading stays `verified: false`.
 
 ## Safety notes
 

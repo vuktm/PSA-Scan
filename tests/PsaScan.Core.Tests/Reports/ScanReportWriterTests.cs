@@ -83,4 +83,28 @@ public class ScanReportWriterTests
         text.Should().Contain("\r\n  P0100  pending  Airflow  [raw 01 00 00 04]\r\n");
         text.Should().Contain("\r\n  P0101  no state flags  Unknown  [raw 01 01 00 00]\r\n");
     }
+
+    [Fact]
+    public void Report_lists_checked_readings()
+    {
+        var text = ScanReportWriter.ToText("VF7ABC", "V", "A", Time, Array.Empty<ModuleScanResult>(),
+            new[]
+            {
+                new CheckedReading("engine.rail", "Fuel rail pressure", "EDC17C10_BR2"),
+                new CheckedReading("obd.0C", "Engine speed", null),
+            });
+        text.Should().Contain("Readings checked on this car\r\n");
+        text.Should().Contain("  engine.rail  Fuel rail pressure  (EDC17C10_BR2)\r\n");
+        text.Should().Contain("  obd.0C  Engine speed\r\n");
+        text.Should().NotContain("None yet");
+    }
+
+    [Fact]
+    public void Report_says_none_yet_when_no_readings_are_checked()
+    {
+        ScanReportWriter.ToText("VF7ABC", "V", "A", Time, Array.Empty<ModuleScanResult>(), Array.Empty<CheckedReading>())
+            .Should().Contain("Readings checked on this car\r\n  None yet\r\n");
+        ScanReportWriter.ToText("VF7ABC", "V", "A", Time, Array.Empty<ModuleScanResult>())
+            .Should().Contain("Readings checked on this car\r\n  None yet\r\n");
+    }
 }

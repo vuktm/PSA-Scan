@@ -55,12 +55,13 @@ public static class CompositionRoot
         {
             Host = DefaultWiFiHost,
         };
-        var faults = new FaultsViewModel(connection, catalog, saver, confirm, dispatch, docsRules);
+        var user = userFolder ?? DefaultUserFolder;
+        var settings = new UserSettingsStore(user);
+        var faults = new FaultsViewModel(connection, catalog, saver, confirm, dispatch, docsRules, settings, readings);
         var logVm = new LogViewModel(log, saver, dispatch);
         var docs = new DocsViewModel(connection);
 
-        var user = userFolder ?? DefaultUserFolder;
-        var live = new LiveDataViewModel(connection, readings, new UserSettingsStore(user),
+        var live = new LiveDataViewModel(connection, readings, settings,
             LivePresets.Load(Path.Combine(liveVehicle, "live-presets.json")), EcuSupplierMap.Load(liveVehicle),
             RecordingsFolder(user), saver, pickRecording ?? (() => Task.FromResult<string?>(null)),
             askRecordingName ?? (suggestion => Task.FromResult<string?>(suggestion)),

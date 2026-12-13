@@ -4,9 +4,11 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PsaScan.Core.Database;
+using PsaScan.Core.LiveData;
 using PsaScan.Core.Reports;
 using PsaScan.Core.Scanning;
 using PsaScan.Core.Transport;
+using PsaScan.Presentation.Settings;
 
 namespace PsaScan.Presentation;
 
@@ -20,6 +22,8 @@ public partial class FaultsViewModel : ObservableObject
     private readonly Func<string, Task<bool>> _confirm;
     private readonly Action<Action> _dispatch;
     private readonly DocsSearchRules _docsRules;
+    private readonly UserSettingsStore? _settings;
+    private readonly ReadingCatalog? _readings;
     private readonly Dictionary<string, ModuleScanResult> _results = new();
     private ConnectionViewModel.OperationScope? _scope;
     private FaultScanner? _scanner;
@@ -31,8 +35,12 @@ public partial class FaultsViewModel : ObservableObject
         IFileSaver saver,
         Func<string, Task<bool>> confirm,
         Action<Action> dispatch,
-        DocsSearchRules? docsRules = null)
+        DocsSearchRules? docsRules = null,
+        UserSettingsStore? settings = null,
+        ReadingCatalog? readings = null)
     {
+        _settings = settings;
+        _readings = readings;
         _docsRules = docsRules ?? DocsSearchRules.Empty;
         _connection = connection;
         _catalog = catalog;
@@ -210,7 +218,7 @@ public partial class FaultsViewModel : ObservableObject
             var ordered = vehicle.Modules
                 .Where(m => _results.ContainsKey(m.Id)).Select(m => _results[m.Id]).ToList();
             var text = ScanReportWriter.ToText(_connection.Vin, vehicle.Name,
-                _connection.Channel?.Description ?? "Unknown", DateTimeOffset.Now, ordered);
+                _connection.Channel?.Description ?? "Unknown", DateTimeOffset.Now, ordered, CheckedReadings());
             var name = $"psa-scan-report-{DateTime.Now.ToString("yyyyMMdd-HHmm", CultureInfo.InvariantCulture)}.txt";
             Status = await _saver.SaveTextAsync(name, text) ? "Report saved" : "Report not saved";
         }
@@ -222,6 +230,17 @@ public partial class FaultsViewModel : ObservableObject
         {
             IsBusy = false;
         }
+    }
+
+    private IReadOnlyList<CheckedReading> CheckedReadings()
+    {
+        if (_settings is null || _readings is null) return Array.Empty<CheckedReading>();
+        return _settings.CheckedReadings
+            .Select(id => _readings.Find(id))
+            .Where(d => d is not null)
+            .OrderBy(d => d!.Id, StringComparer.Ordinal)
+            .Select(d => new CheckedReading(d!.Id, d.Name, d.EcuModel))
+            .ToList();
     }
 
     [RelayCommand(CanExecute = nameof(IsBusy))]

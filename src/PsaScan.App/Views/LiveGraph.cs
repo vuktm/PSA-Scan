@@ -33,6 +33,8 @@ public sealed class LiveGraph : UserControl
     private readonly TextBlock _hint;
     private readonly List<LiveReadingRowViewModel> _watched = new();
     private INotifyCollectionChanged? _collection;
+    private ReplayViewModel? _replay;
+    private ComparisonViewModel? _comparison;
     private bool _redrawPosted;
 
     public LiveGraph()
@@ -69,6 +71,9 @@ public sealed class LiveGraph : UserControl
     /// <summary>The readings drawn by the last redraw, in colour order (for tests and the legend).</summary>
     public IReadOnlyList<string> DrawnSeries { get; private set; } = Array.Empty<string>();
 
+    /// <summary>The readings drawn dashed from the compared recording (B) by the last redraw.</summary>
+    public IReadOnlyList<string> DrawnComparisonSeries { get; private set; } = Array.Empty<string>();
+
     /// <summary>The ScottPlot plot (for tests and screenshots).</summary>
     public Plot Plot => _plot.Plot;
 
@@ -82,7 +87,32 @@ public sealed class LiveGraph : UserControl
             if (_collection is not null) _collection.CollectionChanged += OnSeriesChanged;
             Rewatch();
         }
-        else if (change.Property == ReplayProperty) ScheduleRedraw();
+        else if (change.Property == ReplayProperty)
+        {
+            if (_replay is not null) _replay.PropertyChanged -= OnReplayChanged;
+            _replay = change.NewValue as ReplayViewModel;
+            if (_replay is not null) _replay.PropertyChanged += OnReplayChanged;
+            WatchComparison(_replay?.Comparison);
+        }
+    }
+
+    private void OnReplayChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ReplayViewModel.Comparison)) WatchComparison(_replay?.Comparison);
+    }
+
+    /// <summary>B is drawn whole; it moves only when the alignment changes.</summary>
+    private void WatchComparison(ComparisonViewModel? comparison)
+    {
+        if (_comparison is not null) _comparison.PropertyChanged -= OnComparisonChanged;
+        _comparison = comparison;
+        if (_comparison is not null) _comparison.PropertyChanged += OnComparisonChanged;
+        ScheduleRedraw();
+    }
+
+    private void OnComparisonChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ComparisonViewModel.OffsetB)) ScheduleRedraw();
     }
 
     private void OnSeriesChanged(object? sender, NotifyCollectionChangedEventArgs e) => Rewatch();
@@ -146,6 +176,8 @@ public sealed class LiveGraph : UserControl
         var newest = rows.SelectMany(r => r.History.Points).Select(p => p.Time).DefaultIfEmpty().Max();
         var start = Replay?.Start;
         var drawn = new List<string>();
+        var drawnB = new List<string>();
+        var comparison = Replay?.Comparison;
         for (var i = 0; i < rows.Count; i++)
         {
             var row = rows[i];
@@ -166,19 +198,37 @@ public sealed class LiveGraph : UserControl
             var points = row.History.Points;
             var xs = points.Select(p => ((p.Time - (start ?? newest)).TotalSeconds)).ToArray();
             var ys = points.Select(p => p.Value).ToArray();
+            var legend = Shorten(row.Units.Length > 0 ? $"{row.Name} ({row.Units})" : row.Name);
             if (xs.Length > 0)
             {
                 var line = plot.Add.ScatterLine(xs, ys, colour);
                 line.LineWidth = 2;
-                line.LegendText = Shorten(row.Units.Length > 0 ? $"{row.Name} ({row.Units})" : row.Name);
+                line.LegendText = legend;
                 line.Axes.YAxis = axis;
-                var (lo, hi) = (ys.Min(), ys.Max());
+            }
+            // The compared recording (B): the same colour and axis, dashed, whole (the slider moves A only).
+            var allYs = ys;
+            if (comparison?.RowFor(row.Id) is { InB: true } && start is { } a0 && comparison.PointsB(row.Id) is { Count: > 0 } pointsB)
+            {
+                var ysB = pointsB.Select(p => p.Value).ToArray();
+                var lineB = plot.Add.ScatterLine(pointsB.Select(p => (p.Time - a0).TotalSeconds).ToArray(), ysB, colour);
+                lineB.LineWidth = 2;
+                lineB.LinePattern = LinePattern.Dashed;
+                lineB.Axes.YAxis = axis;
+                if (xs.Length == 0) lineB.LegendText = legend + " (B)";
+                allYs = ys.Concat(ysB).ToArray();
+                drawnB.Add(row.Id);
+            }
+            if (allYs.Length > 0)
+            {
+                var (lo, hi) = (allYs.Min(), allYs.Max());
                 var pad = hi > lo ? (hi - lo) * 0.08 : Math.Max(Math.Abs(hi) * 0.1, 1);
                 plot.Axes.SetLimitsY(lo - pad, hi + pad, axis);
             }
             drawn.Add(row.Id);
         }
-        if (Replay is { } replay) plot.Axes.SetLimitsX(0, Math.Max(1, replay.Duration.TotalSeconds));
+        if (comparison is not null) plot.Axes.SetLimitsX(comparison.XMinSeconds, Math.Max(comparison.XMinSeconds + 1, comparison.XMaxSeconds));
+        else if (Replay is { } replay) plot.Axes.SetLimitsX(0, Math.Max(1, replay.Duration.TotalSeconds));
         else plot.Axes.SetLimitsX(-ReadingHistory.LiveWindow.TotalSeconds, 0);
 
         plot.Legend.IsVisible = false;
@@ -192,6 +242,7 @@ public sealed class LiveGraph : UserControl
         }
 
         DrawnSeries = drawn;
+        DrawnComparisonSeries = drawnB;
         _hint.IsVisible = rows.Count == 0;
         _plot.Refresh();
     }

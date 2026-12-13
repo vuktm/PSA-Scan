@@ -84,6 +84,107 @@ public sealed class LiveDataPageTests : IDisposable
         return path;
     }
 
+    private string WriteAfterRecording()
+    {
+        var t0 = new DateTimeOffset(2026, 12, 13, 9, 0, 0, TimeSpan.Zero);
+        Directory.CreateDirectory(_user);
+        var path = Path.Combine(_user, "after.psalive");
+        var header = new RecordingHeader("1.0", null, "ELM327", t0, new List<RecordedReading>
+        {
+            new("obd.010C", "Engine speed", "rpm", "obd", true, false),
+            new("obd.010D", "Vehicle speed", "km/h", "obd", true, false),
+        });
+        var w = LiveRecordingWriter.Create(path, header);
+        for (var s = 0; s < 20; s++)
+        {
+            var t = t0.AddSeconds(s);
+            w.Add(new[]
+            {
+                new LiveSample(t, "obd.010C", null, new DecodedValue("obd.010C", ValueStatus.Ok, 900 + s * 40, null, "rpm")),
+                new LiveSample(t, "obd.010D", null, new DecodedValue("obd.010D", ValueStatus.Ok, s * 3, null, "km/h")),
+            });
+            if (s == 4) w.AddMarker(new Marker(t, "hill"));
+        }
+        w.SetName("After the new injector");
+        w.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        return path;
+    }
+
+    [AvaloniaFact]
+    public async Task Comparison_draws_b_dashed_adds_columns_and_closes()
+    {
+        var sink = new BindingErrorSink();
+        var previous = Logger.Sink;
+        Logger.Sink = sink;
+        try
+        {
+            var picks = new Queue<string>(new[] { WriteRecording(), WriteAfterRecording() });
+            var shell = Shell(pick: () => Task.FromResult<string?>(picks.Dequeue()));
+            var window = ShowWindow(shell, LivePage);
+            var live = shell.LiveData;
+            var graph = Find<LiveGraph>(window, "Graph");
+            var columns = Find<Control>(window, "ComparisonHeader");
+            var compare = Find<Button>(window, "CompareButton");
+            columns.IsEffectivelyVisible.Should().BeFalse();
+            compare.IsEffectivelyVisible.Should().BeFalse("only in replay");
+
+            Click(window, Find<Button>(window, "ReplayButton"));
+            await Until(() => live.Replay is not null, "the recording opens");
+            live.ToggleGraphCommand.Execute(live.Rows[0]); // engine speed: in both
+            live.ToggleGraphCommand.Execute(live.Rows[1]); // coolant: only in A
+            Dispatcher.UIThread.RunJobs();
+            compare.IsEffectivelyVisible.Should().BeTrue();
+            Find<Control>(window, "ComparisonPanel").IsEffectivelyVisible.Should().BeFalse();
+
+            Click(window, compare);
+            await Until(() => live.IsComparing, "B opens");
+            Dispatcher.UIThread.RunJobs();
+
+            Find<Control>(window, "ComparisonPanel").IsEffectivelyVisible.Should().BeTrue();
+            Find<TextBlock>(window, "ComparisonTitle").Text.Should().Be("A: drive.psalive  vs  B: After the new injector");
+            columns.IsEffectivelyVisible.Should().BeTrue();
+            columns.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).Should()
+                .Equal("A min", "A max", "A avg", "B min", "B max", "B avg", "B−A");
+            TableRows(window).Should().HaveCount(3, "vehicle speed is only in B and gets its own row");
+            var cells = window.GetVisualDescendants().OfType<Control>().Where(c => c.Name == "ComparisonCells").ToList();
+            cells.Should().HaveCount(3).And.OnlyContain(c => c.IsEffectivelyVisible);
+            var rpmTexts = cells[0].GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
+            rpmTexts.Should().Equal("800", "2250", "1525", "900", "1660", "1280", "-245");
+            cells[1].GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).Skip(3).Should()
+                .OnlyContain(t => t == ComparisonRow.Missing, "coolant is not in B");
+
+            graph.DrawnSeries.Should().Equal("obd.010C", "obd.0105");
+            graph.DrawnComparisonSeries.Should().Equal(new[] { "obd.010C" }, "coolant is only in A");
+            var lines = graph.Plot.GetPlottables().OfType<ScottPlot.Plottables.Scatter>().ToList();
+            lines.Should().HaveCount(3);
+            var dashed = lines.Where(l => l.LinePattern.Equals(ScottPlot.LinePattern.Dashed)).ToList();
+            dashed.Should().ContainSingle();
+            dashed[0].Color.Should().Be(lines[0].Color, "same colour as A's line");
+            graph.Plot.Axes.Bottom.Range.Max.Should().BeApproximately(29, 0.01, "A is the longer one");
+
+            var cmp = live.Replay!.Comparison!;
+            Find<RadioButton>(window, "AlignAtMarker").IsChecked = true;
+            Dispatcher.UIThread.RunJobs();
+            cmp.Alignment.Should().Be(ComparisonAlignment.AtMarker);
+            cmp.OffsetB.Should().Be(TimeSpan.FromSeconds(6), "A's marker at 10 s, B's at 4 s");
+            graph.Plot.GetPlottables().OfType<ScottPlot.Plottables.Scatter>()
+                .Single(l => l.LinePattern.Equals(ScottPlot.LinePattern.Dashed)).Data.GetScatterPoints()[0].X
+                .Should().BeApproximately(6, 0.01);
+
+            Click(window, Find<Button>(window, "CloseComparisonButton"));
+            Dispatcher.UIThread.RunJobs();
+            live.IsComparing.Should().BeFalse();
+            live.Replay.Should().NotBeNull();
+            columns.IsEffectivelyVisible.Should().BeFalse();
+            TableRows(window).Should().HaveCount(2);
+            graph.DrawnComparisonSeries.Should().BeEmpty();
+            graph.Plot.GetPlottables().OfType<ScottPlot.Plottables.Scatter>().Should().HaveCount(2);
+            window.Close();
+        }
+        finally { Logger.Sink = previous; }
+        sink.Errors.Should().BeEmpty();
+    }
+
     [AvaloniaFact]
     public async Task Page_binds_without_errors()
     {

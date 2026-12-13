@@ -17,6 +17,8 @@ public sealed partial class ReplayViewModel : ObservableObject, IDisposable
     private readonly Dictionary<string, Track> _tracks = new(StringComparer.Ordinal);
     private readonly TimeProvider _clock;
     private readonly Action<Action> _dispatch;
+    private readonly Func<Task<string?>>? _pickRecording;
+    private readonly Action<string>? _report;
     private ITimer? _timer;
 
     /// <summary>
@@ -35,9 +37,13 @@ public sealed partial class ReplayViewModel : ObservableObject, IDisposable
         public readonly List<double> MaxUpTo = new();
     }
 
+    /// <param name="pickRecording">Asks for the recording to compare with (Compare with…); null = cancelled.</param>
+    /// <param name="report">Shows a message in the page's status line (a recording that would not open).</param>
     public ReplayViewModel(string path, LiveRecordingFile file, IReadOnlyList<LiveReadingRowViewModel> rows,
-        TimeProvider clock, Action<Action> dispatch)
+        TimeProvider clock, Action<Action> dispatch, Func<Task<string?>>? pickRecording = null, Action<string>? report = null)
     {
+        _pickRecording = pickRecording;
+        _report = report;
         Path = path;
         File = file;
         _rows = rows;
@@ -68,6 +74,8 @@ public sealed partial class ReplayViewModel : ObservableObject, IDisposable
 
     public string Path { get; }
     public string FileName => System.IO.Path.GetFileName(Path);
+    /// <summary>The recording's name, or its file name when it has none.</summary>
+    public string Label => string.IsNullOrWhiteSpace(File.Name) ? FileName : File.Name;
     public LiveRecordingFile File { get; }
     public IReadOnlyList<Marker> Markers { get; }
     public DateTimeOffset Start { get; }
@@ -117,6 +125,38 @@ public sealed partial class ReplayViewModel : ObservableObject, IDisposable
         Position = Math.Min(1, next);
         if (Position >= 1) Pause();
     }
+
+    /// <summary>The recording this one is compared with; null when not comparing.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsComparing))]
+    private ComparisonViewModel? comparison;
+
+    public bool IsComparing => Comparison is not null;
+
+    [RelayCommand]
+    private async Task CompareWithAsync()
+    {
+        if (_pickRecording is null) return;
+        string? path;
+        LiveRecordingFile b;
+        try
+        {
+            path = await _pickRecording();
+            if (string.IsNullOrEmpty(path)) return;
+            b = LiveRecording.Read(path);
+        }
+        catch (Exception ex)
+        {
+            _report?.Invoke($"Could not open the recording: {ex.Message}");
+            return;
+        }
+        var c = new ComparisonViewModel(File, Label);
+        c.Load(b, string.IsNullOrWhiteSpace(b.Name) ? System.IO.Path.GetFileName(path) : b.Name);
+        Comparison = c;
+    }
+
+    [RelayCommand]
+    private void CloseComparison() => Comparison = null;
 
     [RelayCommand]
     private void JumpToMarker(Marker? marker)

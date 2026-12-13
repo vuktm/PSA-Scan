@@ -113,6 +113,16 @@ public partial class LiveReadingRowViewModel : ObservableObject
     /// <summary>Shows ⚠: from the public list and not yet checked on this car.</summary>
     public bool IsUnverified => !Verified && !IsChecked;
 
+    /// <summary>The before/after figures while the replay is compared with a second recording; null otherwise.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsCompared))]
+    private ComparisonRow? comparison;
+
+    public bool IsCompared => Comparison is not null;
+
+    /// <summary>Added for a reading that only the compared recording (B) has; removed when the comparison closes.</summary>
+    internal bool OnlyInComparison { get; init; }
+
     private bool _isGraphed;
 
     /// <summary>Ticked for the graph. Changed only by the page's view-model (which limits it to 4).</summary>

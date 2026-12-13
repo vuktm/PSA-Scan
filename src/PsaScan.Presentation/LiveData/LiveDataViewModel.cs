@@ -109,6 +109,8 @@ public sealed partial class LiveDataViewModel : ObservableObject
     [ObservableProperty] private IReadOnlyList<string> modelChoices = Array.Empty<string>();
     [ObservableProperty] private bool needsModelChoice;
     [ObservableProperty] private ReplayViewModel? replay;
+    /// <summary>The replay is compared with a second recording: the table shows the A / B / B−A columns.</summary>
+    [ObservableProperty] private bool isComparing;
 
     partial void OnIsRunningChanged(bool value)
     {

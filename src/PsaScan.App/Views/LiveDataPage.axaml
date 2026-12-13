@@ -151,6 +151,48 @@
                                Text="{Binding Replay, Converter={x:Static conv:LiveConverters.ReplayTitle}}" />
                 </DockPanel>
                 <DockPanel x:Name="ReplayControls" DataContext="{Binding Replay}" x:DataType="live:ReplayViewModel" Margin="0,6,0,0">
+                    <!-- Before/after comparison: Compare with… opens a second recording (B), drawn dashed. -->
+                    <DockPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+                        <Button x:Name="CompareButton" DockPanel.Dock="Left" Content="Compare with…" Command="{Binding CompareWithCommand}"
+                                IsVisible="{Binding !IsComparing}"
+                                ToolTip.Tip="Open a second recording (say, after a repair) and lay it over this one" />
+                        <DockPanel x:Name="ComparisonPanel" IsVisible="{Binding IsComparing}">
+                            <Button x:Name="CloseComparisonButton" DockPanel.Dock="Right" VerticalAlignment="Top" Content="Close comparison"
+                                    Margin="8,0,0,0" Command="{Binding CloseComparisonCommand}" />
+                            <StackPanel DataContext="{Binding Comparison}" x:DataType="live:ComparisonViewModel" Spacing="4">
+                                <TextBlock x:Name="ComparisonTitle" Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" ToolTip.Tip="{Binding Title}" />
+                                <WrapPanel>
+                                    <TextBlock Text="Line up:" VerticalAlignment="Center" Margin="0,0,8,0" Classes="quiet" />
+                                    <RadioButton x:Name="AlignFromStart" GroupName="comparisonAlignment" Content="From start" Margin="0,0,12,0"
+                                                 IsChecked="{Binding IsFromStart, Mode=TwoWay}"
+                                                 ToolTip.Tip="Both recordings start at 0 s" />
+                                    <RadioButton x:Name="AlignAtMarker" GroupName="comparisonAlignment" Content="At marker" Margin="0,0,8,0"
+                                                 IsChecked="{Binding IsAtMarker, Mode=TwoWay}" IsEnabled="{Binding CanAlignAtMarker}"
+                                                 ToolTip.Tip="Line the two recordings up at a ⚑ marker in each (both need one)" />
+                                    <TextBlock Text="A" VerticalAlignment="Center" Margin="0,0,4,0" Classes="quiet" />
+                                    <ComboBox x:Name="MarkerA" MinWidth="110" Margin="0,0,8,0" ItemsSource="{Binding MarkersA}"
+                                              SelectedItem="{Binding SelectedMarkerA, Mode=TwoWay}" IsEnabled="{Binding HasMarkersA}">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate x:DataType="core:Marker">
+                                                <TextBlock Text="{Binding Converter={x:Static conv:LiveConverters.MarkerLabel}}" />
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <TextBlock Text="B" VerticalAlignment="Center" Margin="0,0,4,0" Classes="quiet" />
+                                    <ComboBox x:Name="MarkerB" MinWidth="110" Margin="0,0,12,0" ItemsSource="{Binding MarkersB}"
+                                              SelectedItem="{Binding SelectedMarkerB, Mode=TwoWay}" IsEnabled="{Binding HasMarkersB}">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate x:DataType="core:Marker">
+                                                <TextBlock Text="{Binding Converter={x:Static conv:LiveConverters.MarkerLabel}}" />
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <TextBlock Text="Graph: A solid, B dashed." VerticalAlignment="Center" Classes="quiet" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </DockPanel>
+                    </DockPanel>
                     <ItemsControl x:Name="MarkerList" DockPanel.Dock="Bottom" ItemsSource="{Binding Markers}" Margin="0,4,0,0">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -184,13 +226,27 @@
         <!-- ===== Table | graph ===== -->
         <Grid ColumnDefinitions="3*,8,2*" Margin="0,4,0,0">
             <DockPanel Grid.Column="0">
-                <Grid DockPanel.Dock="Top" ColumnDefinitions="36,*,20,100,52,52,86" Margin="8,0,8,4">
+                <!-- While comparing, the Min / Max / Module columns give way to A, B and B−A (whole-recording figures). -->
+                <Grid DockPanel.Dock="Top" ColumnDefinitions="36,*,20,100,Auto" Margin="8,0,8,4">
                     <TextBlock Grid.Column="0" Text="Graph" Classes="columnHeader" FontSize="10" />
                     <TextBlock Grid.Column="1" Text="Reading" Classes="columnHeader" />
                     <TextBlock Grid.Column="3" Text="Value" Classes="columnHeader" HorizontalAlignment="Right" />
-                    <TextBlock Grid.Column="4" Text="Min" Classes="columnHeader" HorizontalAlignment="Right" />
-                    <TextBlock Grid.Column="5" Text="Max" Classes="columnHeader" HorizontalAlignment="Right" />
-                    <TextBlock Grid.Column="6" Text="Module" Classes="columnHeader" Margin="10,0,0,0" />
+                    <Grid Grid.Column="4" ColumnDefinitions="52,52,86" IsVisible="{Binding !IsComparing}">
+                        <TextBlock Grid.Column="0" Text="Min" Classes="columnHeader" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="1" Text="Max" Classes="columnHeader" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="2" Text="Module" Classes="columnHeader" Margin="10,0,0,0" />
+                    </Grid>
+                    <Grid x:Name="ComparisonHeader" Grid.Column="4" ColumnDefinitions="58,58,58,58,58,58,64" IsVisible="{Binding IsComparing}"
+                          ToolTip.Tip="A = the replayed recording, B = the one compared with; over each whole recording">
+                        <TextBlock Grid.Column="0" Text="A min" Classes="columnHeader" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="1" Text="A max" Classes="columnHeader" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="2" Text="A avg" Classes="columnHeader" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="3" Text="B min" Classes="columnHeader" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="4" Text="B max" Classes="columnHeader" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="5" Text="B avg" Classes="columnHeader" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="6" Text="B−A" Classes="columnHeader" HorizontalAlignment="Right"
+                                   ToolTip.Tip="B's average minus A's average" />
+                    </Grid>
                 </Grid>
                 <Grid>
                     <TextBlock x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -209,7 +265,7 @@
                                             <MenuItem Header="Remove" Click="OnRemoveRow" />
                                         </ContextMenu>
                                     </Border.ContextMenu>
-                                    <Grid ColumnDefinitions="36,*,20,100,52,52,86">
+                                    <Grid ColumnDefinitions="36,*,20,100,Auto">
                                         <CheckBox x:Name="GraphTick" Grid.Column="0" MinWidth="0" Padding="0" VerticalAlignment="Center"
                                                   ToolTip.Tip="Show on the graph (up to 4)"
                                                   IsChecked="{Binding IsGraphed, Mode=OneWay}" Click="OnGraphTick" />
@@ -223,12 +279,26 @@
                                             <TextBlock Classes="cell quiet" Text="{Binding Units}"
                                                        IsVisible="{Binding Status, Converter={x:Static conv:LiveConverters.IsNotProblem}}" />
                                         </StackPanel>
-                                        <TextBlock Grid.Column="4" Classes="cell number quiet"
-                                                   Text="{Binding Min, Converter={x:Static conv:LiveConverters.Number}}" />
-                                        <TextBlock Grid.Column="5" Classes="cell number quiet"
-                                                   Text="{Binding Max, Converter={x:Static conv:LiveConverters.Number}}" />
-                                        <TextBlock Grid.Column="6" Classes="cell quiet" Margin="10,0,0,0" Text="{Binding ModuleName}"
-                                                   TextWrapping="Wrap" MaxLines="2" ToolTip.Tip="{Binding ModuleName}" />
+                                        <Grid Grid.Column="4" ColumnDefinitions="52,52,86" IsVisible="{Binding !IsCompared}">
+                                            <TextBlock Grid.Column="0" Classes="cell number quiet"
+                                                       Text="{Binding Min, Converter={x:Static conv:LiveConverters.Number}}" />
+                                            <TextBlock Grid.Column="1" Classes="cell number quiet"
+                                                       Text="{Binding Max, Converter={x:Static conv:LiveConverters.Number}}" />
+                                            <TextBlock Grid.Column="2" Classes="cell quiet" Margin="10,0,0,0" Text="{Binding ModuleName}"
+                                                       TextWrapping="Wrap" MaxLines="2" ToolTip.Tip="{Binding ModuleName}" />
+                                        </Grid>
+                                        <Panel Grid.Column="4" IsVisible="{Binding IsCompared}">
+                                            <Grid x:Name="ComparisonCells" ColumnDefinitions="58,58,58,58,58,58,64"
+                                                  DataContext="{Binding Comparison}" x:DataType="live:ComparisonRow">
+                                                <TextBlock Grid.Column="0" Classes="cell number quiet" Text="{Binding MinAText}" />
+                                                <TextBlock Grid.Column="1" Classes="cell number quiet" Text="{Binding MaxAText}" />
+                                                <TextBlock Grid.Column="2" Classes="cell number" Text="{Binding AvgAText}" />
+                                                <TextBlock Grid.Column="3" Classes="cell number quiet" Text="{Binding MinBText}" />
+                                                <TextBlock Grid.Column="4" Classes="cell number quiet" Text="{Binding MaxBText}" />
+                                                <TextBlock Grid.Column="5" Classes="cell number" Text="{Binding AvgBText}" />
+                                                <TextBlock Grid.Column="6" Classes="cell number" FontWeight="SemiBold" Text="{Binding DiffAvgText}" />
+                                            </Grid>
+                                        </Panel>
                                     </Grid>
                                 </Border>
                             </DataTemplate>

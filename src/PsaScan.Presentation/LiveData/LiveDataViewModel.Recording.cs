@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PsaScan.Core.LiveData;
 
@@ -181,7 +182,7 @@ public sealed partial class LiveDataViewModel
 
         await StopAsync();
         if (Replay is null) _liveRows = Rows.ToList();
-        else Replay.Dispose();
+        else DetachReplay();
         var rows = file.Header.Readings.Select(h =>
         {
             var def = _catalog.Find(h.Id);
@@ -189,7 +190,8 @@ public sealed partial class LiveDataViewModel
                 h.Verified, h.Checked || _settings.IsChecked(h.Id), def, historyWindow: null);
         }).ToList();
         SetRows(rows);
-        Replay = new ReplayViewModel(path, file, rows, _clock, _dispatch);
+        Replay = new ReplayViewModel(path, file, rows, _clock, _dispatch, _pickRecording, s => StatusText = s);
+        Replay.PropertyChanged += OnReplayPropertyChanged;
         StatusText = $"Replaying {Replay.FileName}" + (file.WasTruncated ? " (the last line was cut off)" : "");
     }
 
@@ -197,11 +199,46 @@ public sealed partial class LiveDataViewModel
     private void CloseReplay()
     {
         if (Replay is null) return;
-        Replay.Dispose();
+        DetachReplay();
         Replay = null;
         SetRows(_liveRows ?? new List<LiveReadingRowViewModel>());
         _liveRows = null;
         StatusText = "";
+    }
+
+    private void DetachReplay()
+    {
+        if (Replay is null) return;
+        Replay.PropertyChanged -= OnReplayPropertyChanged;
+        Replay.Dispose();
+        IsComparing = false;
+    }
+
+    private void OnReplayPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ReplayViewModel.Comparison) && ReferenceEquals(sender, Replay)) ShowComparison(Replay!.Comparison);
+    }
+
+    /// <summary>
+    /// Puts the comparison's figures on the rows: A's rows get theirs, readings only in B get a row of their own (no A
+    /// value; the slider does not move them). With null, B's rows go and the figures are cleared.
+    /// </summary>
+    private void ShowComparison(ComparisonViewModel? comparison)
+    {
+        foreach (var row in Rows.Where(r => r.OnlyInComparison).ToList()) RemoveRowCore(row);
+        foreach (var row in Rows) row.Comparison = comparison?.RowFor(row.Id);
+        if (comparison is not null)
+        {
+            foreach (var c in comparison.Rows.Where(c => !c.InA && !_rowById.ContainsKey(c.Id)))
+            {
+                var def = _catalog.Find(c.Id);
+                var row = new LiveReadingRowViewModel(c.Id, c.Name, c.Units, def is null ? "" : ModuleName(def.ModuleId),
+                    def?.Verified ?? false, _settings.IsChecked(c.Id), def, historyWindow: null) { OnlyInComparison = true, Comparison = c };
+                _rowById[row.Id] = row;
+                Rows.Add(row);
+            }
+        }
+        IsComparing = comparison is not null;
     }
 
     private bool CanExportCsv() => Replay is not null || _lastRecordingPath is not null;

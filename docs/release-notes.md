@@ -18,7 +18,7 @@ A new **Live data** page shows what your car is reporting right now, as a table 
 - **Fault snapshots:** on the Faults page, an engine fault has a **Show snapshot** button. It reads the values the engine stored when the fault appeared (revs, rail pressure, boost, coolant, speed, battery, mileage and more) and lists them under the fault, each with ⚠. A snapshot you read also goes into the saved report. Choose your engine type on the Live data page first.
 - The way PSA Scan asks for a snapshot comes from public sources and has not yet been checked against a Launch or dealer tool, so treat the values as unverified until then. It only reads; nothing on the car is changed.
 - **Injector balance:** with the Injectors readings on the Live data page, a panel shows the four cylinders' injector corrections as bars either side of zero, live or in a replay, and highlights the one furthest from zero. It is only a guide: one far from the others may point to that injector, but there are no good or bad limits because none have been checked for this engine.
-<!-- comparison -->
+- **Before/after comparison:** while replaying a recording, press **Compare with…** and open a second one (say, after a repair). The graph draws the second recording dashed in the same colour over the first, lined up from the start or at a ⚑ mark you pick in each. The table adds each reading's lowest, highest and average for both recordings and the change in the average. Press **Close comparison** to go back to the normal replay.
 <!-- auto-record -->
 
 ## How to try it without a car

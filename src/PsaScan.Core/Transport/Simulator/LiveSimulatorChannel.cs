@@ -250,7 +250,7 @@ public sealed class LiveSimulatorChannel : IDiagnosticChannel
         switch (r.Id)
         {
             case "obd.010C": return Rpm(t);
-            case "obd.0123": return RailBar(t) * 100.0;                       // kPa
+            case "obd.0123": return RailBar(t);                               // bar
             case "obd.0105": return Coolant(t);
             case "obd.0104": return 20 + 50 * Drive(t);                       // engine load, %
             case "obd.010B": return 100 + 120 * Drive(t);                     // intake pressure, kPa (boost)

@@ -216,9 +216,9 @@
           "displayName": "Fuel rail pressure (relative to manifold)",
           "bits": "1.7-2.0",
           "type": "uint",
-          "factor": 0.079,
+          "factor": 0.00079,
           "offset": 0,
-          "units": "kPa",
+          "units": "bar",
           "values": {}
         }
       ]
@@ -238,9 +238,9 @@
           "displayName": "Fuel rail gauge pressure",
           "bits": "1.7-2.0",
           "type": "uint",
-          "factor": 10,
+          "factor": 0.1,
           "offset": 0,
-          "units": "kPa",
+          "units": "bar",
           "values": {}
         }
       ]
@@ -458,9 +458,9 @@
           "displayName": "Fuel rail absolute pressure",
           "bits": "1.7-2.0",
           "type": "uint",
-          "factor": 10,
+          "factor": 0.1,
           "offset": 0,
-          "units": "kPa",
+          "units": "bar",
           "values": {}
         }
       ]

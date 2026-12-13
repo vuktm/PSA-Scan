@@ -48,11 +48,14 @@ public class ReadingCatalogTests : IDisposable
             p.Bits == "1.7-2.0" && p.Factor == 0.25 && p.Units == "rpm");
 
         Std("obd.0105").Params[0].Offset.Should().Be(-40);
+        // Rail pressure in bar (SAE J1979): 0x23 / 0x59 are 10 kPa = 0.1 bar per bit, 0x22 is 0.079 kPa = 0.00079 bar.
         var rail = Std("obd.0123").Params[0];
-        (rail.Factor, rail.Units).Should().Be((10d, "kPa"));
+        (rail.Factor, rail.Units).Should().Be((0.1, "bar"));
         var rel = Std("obd.0122").Params[0];
-        (rel.Factor, rel.Units).Should().Be((0.079, "kPa"));
-        Std("obd.0159").Params[0].Factor.Should().Be(10);
+        (rel.Factor, rel.Units).Should().Be((0.00079, "bar"));
+        var abs = Std("obd.0159").Params[0];
+        (abs.Factor, abs.Units).Should().Be((0.1, "bar"));
+        ReadingDecoder.Decode(Std("obd.0123"), new byte[] { 0x2E, 0xE0 }).Number.Should().BeApproximately(1200, 1e-9, "12000 × 0.1 bar");
         var volt = Std("obd.0142").Params[0];
         (volt.Factor, volt.Units).Should().Be((0.001, "V"));
     }

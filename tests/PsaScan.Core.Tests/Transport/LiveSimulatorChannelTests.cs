@@ -94,7 +94,8 @@ public class LiveSimulatorChannelTests
             var r = await Obd(ch, 0x23);
             var v = ReadingDecoder.Decode(def, r.AsSpan(2));
             v.Status.Should().Be(ValueStatus.Ok);
-            bars.Add(v.Number!.Value / 100.0);           // kPa -> bar
+            v.Units.Should().Be("bar");
+            bars.Add(v.Number!.Value);
         }
         bars.Min().Should().BeInRange(249, 260);
         bars.Max().Should().BeInRange(1190, 1201);
@@ -219,7 +220,7 @@ public class LiveSimulatorChannelTests
         { "obd.0110", 5, 50, true },              // air flow g/s
         { "obd.0104", 15, 75, true },             // load %
         { "obd.0142", 13.5, 14.6, true },         // battery V
-        { "obd.0123", 25000, 120000, true },      // rail kPa
+        { "obd.0123", 250, 1200, true },          // rail bar
         { E + "lidCB.TOTAL_WEIGHT_SOOT_PARTICLE_FILTER", 5, 30, false },
         { E + "lidCB.DIFFERENCE_PRESSURE_BETWEEN_PARTICULATE_EMISSION", 5, 40, true },
         { E + "lidCB.DISTANCE_TRAVELLED_SINCE_LAST_REGENERATION", 0, 400, false },

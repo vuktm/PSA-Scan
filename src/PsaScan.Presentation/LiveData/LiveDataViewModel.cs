@@ -77,7 +77,20 @@ public sealed partial class LiveDataViewModel : ObservableObject
         _clock = clock ?? TimeProvider.System;
         _openRecordingFile = openRecordingFile;
         _connection.PropertyChanged += OnConnectionChanged;
+        InjectorBalance = new InjectorBalanceViewModel(Rows, InjectorBalanceIds);
     }
+
+    /// <summary>The injector balance panel: reads the rows' current values, live or in replay.</summary>
+    public InjectorBalanceViewModel InjectorBalance { get; }
+
+    /// <summary>The four ids for the engine model; with no model known (a replay opened before connecting), the entry whose rows are all here.</summary>
+    private IReadOnlyList<string>? InjectorBalanceIds()
+    {
+        if (EngineModel is not null) return _presets.InjectorBalanceIds(EngineModel);
+        return _presets.AllInjectorBalanceIds.FirstOrDefault(ids => ids.All(_rowById.ContainsKey));
+    }
+
+    partial void OnEngineModelChanged(string? value) => InjectorBalance?.Refresh();
 
     public ObservableCollection<LiveReadingRowViewModel> Rows { get; } = new();
     public ObservableCollection<LiveReadingRowViewModel> GraphedRows { get; } = new();
@@ -141,16 +154,16 @@ public sealed partial class LiveDataViewModel : ObservableObject
     private LiveReadingRowViewModel AddRow(ReadingDefinition d)
     {
         var row = NewRow(d);
-        Rows.Add(row);
         _rowById[row.Id] = row;
+        Rows.Add(row);
         return row;
     }
 
     private void RemoveRowCore(LiveReadingRowViewModel row)
     {
-        Rows.Remove(row);
         GraphedRows.Remove(row);
         if (_rowById.TryGetValue(row.Id, out var r) && ReferenceEquals(r, row)) _rowById.Remove(row.Id);
+        Rows.Remove(row);
     }
 
     private void SetRows(IEnumerable<LiveReadingRowViewModel> rows)
@@ -161,8 +174,8 @@ public sealed partial class LiveDataViewModel : ObservableObject
         _rowById.Clear();
         foreach (var r in rows)
         {
-            Rows.Add(r);
             _rowById[r.Id] = r;
+            Rows.Add(r);
             if (r.IsGraphed) GraphedRows.Add(r);
         }
     }

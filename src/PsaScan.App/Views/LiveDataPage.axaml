@@ -239,11 +239,47 @@
 
             <GridSplitter Grid.Column="1" Background="Transparent" ResizeDirection="Columns" />
 
-            <Border Grid.Column="2" CornerRadius="6" BorderThickness="1" Padding="4" ClipToBounds="True"
-                    Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
-                    BorderBrush="{DynamicResource CardStrokeBrush}">
-                <views:LiveGraph x:Name="Graph" Series="{Binding GraphedRows}" Replay="{Binding Replay}" />
-            </Border>
+            <DockPanel Grid.Column="2">
+                <!-- Injector balance: only when the four injector corrections are in the table. Above the graph, so the graph keeps its width. -->
+                <Border x:Name="InjectorBalancePanel" DockPanel.Dock="Top" Margin="0,0,0,8" Padding="10,8" CornerRadius="6" BorderThickness="1"
+                        DataContext="{Binding InjectorBalance}" x:DataType="live:InjectorBalanceViewModel"
+                        Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+                        BorderBrush="{DynamicResource CardStrokeBrush}" IsVisible="{Binding IsVisible}">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Top" Text="Injector balance" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                        <TextBlock DockPanel.Dock="Top" Classes="quiet" TextWrapping="Wrap" Margin="0,2,0,6"
+                                   Text="Corrections the engine applies per cylinder; one far from the others may point to that injector." />
+                        <ItemsControl x:Name="InjectorBars" ItemsSource="{Binding Bars}" Height="160">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Rows="1" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="live:InjectorBar">
+                                    <Grid RowDefinitions="*,Auto,Auto,Auto">
+                                        <views:BalanceBar Grid.Row="0" Fraction="{Binding Fraction}" IsHighlighted="{Binding IsFurthest}"
+                                                          IsEmpty="{Binding Value, Converter={x:Static ObjectConverters.IsNull}}" />
+                                        <TextBlock Grid.Row="1" Text="{Binding Label}" Classes="quiet" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                                        <TextBlock Grid.Row="2" x:Name="BarValue" Text="{Binding ValueText}" HorizontalAlignment="Center"
+                                                   FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                                   FontWeight="{Binding IsFurthest, Converter={x:Static conv:LiveConverters.BoldIf}}" />
+                                        <TextBlock Grid.Row="3" x:Name="BarUnits" Text="{Binding UnitsText}" Classes="quiet"
+                                                   HorizontalAlignment="Center" FontSize="11" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </DockPanel>
+                </Border>
+                <Border CornerRadius="6" BorderThickness="1" Padding="4" ClipToBounds="True"
+                        Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+                        BorderBrush="{DynamicResource CardStrokeBrush}">
+                    <views:LiveGraph x:Name="Graph" Series="{Binding GraphedRows}" Replay="{Binding Replay}" />
+                </Border>
+            </DockPanel>
         </Grid>
     </DockPanel>
 </UserControl>

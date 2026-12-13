@@ -12,6 +12,10 @@ public static class LiveConverters
     public static readonly FuncValueConverter<ValueStatus?, bool> IsProblem = new(s => s is not null and not ValueStatus.Ok);
     public static readonly FuncValueConverter<ValueStatus?, bool> IsNotProblem = new(s => s is null or ValueStatus.Ok);
 
+    /// <summary>Injector balance: the furthest bar's value is bold.</summary>
+    public static readonly FuncValueConverter<bool, Avalonia.Media.FontWeight> BoldIf =
+        new(b => b ? Avalonia.Media.FontWeight.Bold : Avalonia.Media.FontWeight.Normal);
+
     /// <summary>Min / max: blank until there is a number.</summary>
     public static readonly FuncValueConverter<double?, string> Number =
         new(d => d is double v ? v.ToString("0.##", CultureInfo.CurrentCulture) : "");

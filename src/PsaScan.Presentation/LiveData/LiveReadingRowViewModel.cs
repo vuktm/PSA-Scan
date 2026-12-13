@@ -103,6 +103,8 @@ public partial class LiveReadingRowViewModel : ObservableObject
     [ObservableProperty] private double? min;
     [ObservableProperty] private double? max;
     [ObservableProperty] private ValueStatus? status;
+    /// <summary>The decoded number when the value is Ok and numeric; otherwise null.</summary>
+    [ObservableProperty] private double? number;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsUnverified))]
@@ -122,6 +124,7 @@ public partial class LiveReadingRowViewModel : ObservableObject
 
     internal void Show(DecodedValue v, double? min, double? max)
     {
+        Number = v.Status == ValueStatus.Ok ? v.Number : null; // before Status, so a change of status sees the number
         Status = v.Status;
         ValueText = Format(v);
         Min = min;
@@ -130,6 +133,7 @@ public partial class LiveReadingRowViewModel : ObservableObject
 
     internal void Reset()
     {
+        Number = null;
         Status = null;
         ValueText = NoValue;
         Min = null;

@@ -413,6 +413,48 @@ public sealed class LiveDataPageTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Injector_balance_panel_binds_follows_the_demo_and_hides_for_other_presets()
+    {
+        var sink = new BindingErrorSink();
+        var previous = Logger.Sink;
+        Logger.Sink = sink;
+        try
+        {
+            var shell = Shell();
+            var window = ShowWindow(shell, LivePage);
+            await ConnectSimulatorAsync(shell);
+            var live = shell.LiveData;
+            var panel = Find<Border>(window, "InjectorBalancePanel");
+            panel.IsEffectivelyVisible.Should().BeFalse("no injector rows yet");
+
+            await live.ApplyPresetCommand.ExecuteAsync("Injectors");
+            Dispatcher.UIThread.RunJobs();
+            panel.IsEffectivelyVisible.Should().BeTrue();
+            window.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).Should()
+                .Contain(new[] { "Injector balance", "Cyl 1", "Cyl 2", "Cyl 3", "Cyl 4" });
+
+            await live.StartCommand.ExecuteAsync(null);
+            await Until(() => live.InjectorBalance.Bars.All(b => b.Value.HasValue), "the demo answers for all four");
+            await Until(() => live.InjectorBalance.Bars.Single(b => b.IsFurthest).Cylinder == 2, "cylinder 2 sits furthest from zero");
+            var bars = window.GetVisualDescendants().OfType<BalanceBar>().ToList();
+            bars.Should().HaveCount(4);
+            bars.Count(b => b.IsHighlighted).Should().Be(1);
+            bars[1].IsHighlighted.Should().BeTrue();
+            bars[1].BarRect.Height.Should().BeGreaterThan(0);
+            await live.StopCommand.ExecuteAsync(null);
+            await Until(() => !live.IsRunning, "stopped");
+
+            foreach (var r in live.Rows.ToList()) live.RemoveRowCommand.Execute(r);
+            await live.ApplyPresetCommand.ExecuteAsync("Basics");
+            Dispatcher.UIThread.RunJobs();
+            panel.IsEffectivelyVisible.Should().BeFalse("Basics has no injector rows");
+            window.Close();
+        }
+        finally { Logger.Sink = previous; }
+        sink.Errors.Should().BeEmpty();
+    }
+
+    [AvaloniaFact]
     public async Task Graph_reuses_one_plot_and_does_not_pile_up_axes()
     {
         var shell = Shell();

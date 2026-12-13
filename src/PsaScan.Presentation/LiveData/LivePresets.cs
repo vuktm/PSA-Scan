@@ -12,12 +12,27 @@ public sealed class LivePresets
     /// <summary>Standing in a preset for "fuel rail pressure": the first PID the car supports of 0x23, 0x22, 0x59.</summary>
     public const string RailPressureId = "obd.0123";
 
+    /// <summary>The key in the file that maps engine model → the four injector-correction reading ids; not a preset.</summary>
+    public const string InjectorBalanceKey = "injectorBalance";
+
+    private readonly IReadOnlyDictionary<string, IReadOnlyList<string>> _injectorBalance;
     private readonly List<(string Name, IReadOnlyList<string>? Common, IReadOnlyDictionary<string, IReadOnlyList<string>>? ByModel)> _presets;
 
-    private LivePresets(List<(string, IReadOnlyList<string>?, IReadOnlyDictionary<string, IReadOnlyList<string>>?)> presets) =>
+    private LivePresets(List<(string, IReadOnlyList<string>?, IReadOnlyDictionary<string, IReadOnlyList<string>>?)> presets,
+        IReadOnlyDictionary<string, IReadOnlyList<string>> injectorBalance)
+    {
         _presets = presets;
+        _injectorBalance = injectorBalance;
+    }
 
-    public static LivePresets Empty { get; } = new(new());
+    public static LivePresets Empty { get; } = new(new(), new Dictionary<string, IReadOnlyList<string>>());
+
+    /// <summary>The injector-correction reading ids (cylinders 1–4) for the engine model; null when the model has no entry.</summary>
+    public IReadOnlyList<string>? InjectorBalanceIds(string? engineModel) =>
+        engineModel is not null && _injectorBalance.TryGetValue(engineModel, out var ids) ? ids : null;
+
+    /// <summary>Every model's four ids, for a replay whose engine model is not known.</summary>
+    public IEnumerable<IReadOnlyList<string>> AllInjectorBalanceIds => _injectorBalance.Values;
 
     public IReadOnlyList<string> Names => _presets.Select(p => p.Name).ToList();
 
@@ -44,8 +59,22 @@ public sealed class LivePresets
             using var doc = JsonDocument.Parse(File.ReadAllText(file));
             if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new DatabaseException(file, "expected an object of presets");
             var list = new List<(string, IReadOnlyList<string>?, IReadOnlyDictionary<string, IReadOnlyList<string>>?)>();
+            var balance = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
             foreach (var prop in doc.RootElement.EnumerateObject())
             {
+                if (prop.Name == InjectorBalanceKey)
+                {
+                    if (prop.Value.ValueKind != JsonValueKind.Object)
+                        throw new DatabaseException(file, $"'{InjectorBalanceKey}': expected an object of engine models");
+                    foreach (var m in prop.Value.EnumerateObject())
+                    {
+                        var ids = m.Value.ValueKind == JsonValueKind.Array ? Ids(m.Value, file, InjectorBalanceKey) : null;
+                        if (ids is null || ids.Count != 4)
+                            throw new DatabaseException(file, $"'{InjectorBalanceKey}' model '{m.Name}': expected 4 reading ids (cylinders 1 to 4)");
+                        balance[m.Name] = ids;
+                    }
+                    continue;
+                }
                 switch (prop.Value.ValueKind)
                 {
                     case JsonValueKind.Array:
@@ -65,7 +94,7 @@ public sealed class LivePresets
                         throw new DatabaseException(file, $"preset '{prop.Name}': expected a list or an object of engine models");
                 }
             }
-            return new LivePresets(list);
+            return new LivePresets(list, balance);
         }
         catch (JsonException ex)
         {

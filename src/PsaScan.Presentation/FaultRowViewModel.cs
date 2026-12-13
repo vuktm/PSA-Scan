@@ -27,7 +27,7 @@ public partial class FaultRowViewModel : ObservableObject
 
     public ObservableCollection<SnapshotValueRow> Snapshot { get; } = new();
 
-    /// <summary>"" before reading, then "Reading snapshot…", the heading above the values, or "No snapshot stored".</summary>
+    /// <summary>"" before reading, then "Reading snapshot…", the heading above the values, or "No snapshot (none stored or no answer)".</summary>
     [ObservableProperty] private string snapshotStatus = "";
 
     /// <summary>Tooltip of the Show snapshot button (also says why it is disabled).</summary>

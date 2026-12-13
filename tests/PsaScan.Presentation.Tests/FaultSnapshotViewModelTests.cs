@@ -84,14 +84,14 @@ public class FaultSnapshotViewModelTests
     }
 
     [Fact]
-    public async Task No_snapshot_stored_is_said_plainly()
+    public async Task No_snapshot_is_said_plainly_without_claiming_none_is_stored()
     {
         using var rig = await Scanned(wrap: ch => new RefuseSnapshots(ch));
         var row = EngineFault(rig);
 
         await rig.Faults.ShowSnapshotCommand.ExecuteAsync(row);
 
-        row.SnapshotStatus.Should().Be("No snapshot stored");
+        row.SnapshotStatus.Should().Be("No snapshot (none stored or no answer)");
         row.Snapshot.Should().BeEmpty();
     }
 

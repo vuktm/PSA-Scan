@@ -135,7 +135,7 @@ public class ScanReportWriterTests
             "           Engine speed: 2150 rpm\r\n" +
             "           Battery voltage: wrong model?\r\n" +
             "  P0100  pending  Airflow  [raw 01 00 00 04]\r\n" +
-            "         Snapshot: none stored\r\n" +
+            "         Snapshot: none stored or no answer\r\n" +
             "  P0101  pending  Airflow 2  [raw 01 01 00 04]\r\n\r\n");
     }
 }

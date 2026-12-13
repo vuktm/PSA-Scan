@@ -21,7 +21,7 @@ public partial class FaultsViewModel : ObservableObject
         "Read the values the engine stored when this fault appeared (read-only; not yet checked against a dealer tool)";
     private const string NoSnapshotData = "No snapshot data for this engine type";
     private const string SnapshotHeading = "Snapshot (stored when the fault appeared)";
-    private const string NoSnapshot = "No snapshot stored";
+    private const string NoSnapshot = "No snapshot (none stored or no answer)";
 
     private readonly ConnectionViewModel _connection;
     private readonly DtcCatalog _catalog;

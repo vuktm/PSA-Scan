@@ -35,6 +35,18 @@ public class InjectorBalanceTests
     }
 
     [Fact]
+    public void A_tie_for_furthest_flags_every_tied_cylinder_and_a_tie_at_zero_flags_none()
+    {
+        var rows = FourRows();
+        var vm = Vm(rows);
+        Set(rows[0], 1.5); Set(rows[1], 0.2); Set(rows[2], -1.5); Set(rows[3], 1.5);
+        vm.Bars.Select(b => b.IsFurthest).Should().Equal(true, false, true, true);
+
+        foreach (var r in rows) Set(r, 0);
+        vm.Bars.Should().OnlyContain(b => !b.IsFurthest);
+    }
+
+    [Fact]
     public void Never_visible_for_a_model_without_an_entry()
     {
         var vm = new InjectorBalanceViewModel(FourRows(), () => null);

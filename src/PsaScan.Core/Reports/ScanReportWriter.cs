@@ -10,7 +10,7 @@ public record CheckedReading(string Id, string Name, string? EcuModel);
 /// <summary>One value of a fault snapshot, already worded for the report (e.g. "2150 rpm", "wrong model?").</summary>
 public record SnapshotLine(string Name, string Value);
 
-/// <summary>A fault snapshot that was read: the fault is found by module id and raw bytes. No lines = none stored.</summary>
+/// <summary>A fault snapshot that was read: the fault is found by module id and raw bytes. No lines = none stored or no answer.</summary>
 public record ReportSnapshot(string ModuleId, string RawHex, IReadOnlyList<SnapshotLine> Lines);
 
 /// <summary>Builds the plain-text fault report that the user saves and compares with other tools.</summary>
@@ -49,7 +49,7 @@ public static class ScanReportWriter
                 if (snap is null) continue;
                 if (snap.Lines.Count == 0)
                 {
-                    sb.Append("         Snapshot: none stored").Append(Eol);
+                    sb.Append("         Snapshot: none stored or no answer").Append(Eol);
                     continue;
                 }
                 sb.Append("         Snapshot (unverified, from the public PSA-RE list):").Append(Eol);

@@ -17,9 +17,14 @@ public static class EcuSupplierMap
             return new Dictionary<string, IReadOnlyDictionary<string, string>>();
         try
         {
-            var raw = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(File.ReadAllText(file))
+            var raw = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string?>?>>(File.ReadAllText(file))
                       ?? throw new DatabaseException(file, "file is empty");
-            return raw.ToDictionary(kv => kv.Key, kv => (IReadOnlyDictionary<string, string>)kv.Value);
+            // Hand-written: a null module or supplier ("SID807": null) is skipped, not an error.
+            return raw.Where(kv => kv.Value is not null).ToDictionary(
+                kv => kv.Key,
+                kv => (IReadOnlyDictionary<string, string>)kv.Value!
+                    .Where(m => !string.IsNullOrWhiteSpace(m.Value))
+                    .ToDictionary(m => m.Key, m => m.Value!));
         }
         catch (JsonException ex)
         {

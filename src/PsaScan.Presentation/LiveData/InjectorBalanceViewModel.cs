@@ -88,9 +88,10 @@ public sealed partial class InjectorBalanceViewModel : ObservableObject
         var values = _watched.Select(r => r.Status == ValueStatus.Ok ? r.Number : null).ToList();
         var largest = values.Where(v => v.HasValue).Select(v => Math.Abs(v!.Value)).DefaultIfEmpty(0).Max();
         var scale = Math.Max(largest, 1.0);
-        var furthest = largest > 0 ? values.FindIndex(v => v.HasValue && Math.Abs(v.Value) == largest) : -1;
+        // Every cylinder tied for the largest |correction| is highlighted; all at 0 highlights none.
+        bool IsFurthest(double? v) => largest > 0 && v.HasValue && Math.Abs(v.Value) == largest;
         Scale = scale;
-        Bars = _watched.Select((r, i) => new InjectorBar(i + 1, values[i], r.Units, i == furthest)
+        Bars = _watched.Select((r, i) => new InjectorBar(i + 1, values[i], r.Units, IsFurthest(values[i]))
         {
             Fraction = values[i] is double v ? Math.Clamp(v / scale, -1, 1) : 0,
         }).ToList();

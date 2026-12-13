@@ -38,7 +38,11 @@ public class UserSettingsStore
             m[moduleId] = model;
             Save();
         }
+        ModelChanged?.Invoke(this, EventArgs.Empty);
     }
+
+    /// <summary>Raised (on the caller's thread) after <see cref="SetModel"/>.</summary>
+    public event EventHandler? ModelChanged;
 
     public bool IsChecked(string readingId)
     {

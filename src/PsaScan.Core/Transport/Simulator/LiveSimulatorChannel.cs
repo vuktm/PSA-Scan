@@ -1,4 +1,5 @@
 using PsaScan.Core.LiveData;
+using PsaScan.Core.Protocols;
 
 namespace PsaScan.Core.Transport.Simulator;
 
@@ -8,12 +9,17 @@ namespace PsaScan.Core.Transport.Simulator;
 /// Only the EDC17C10_BR2 engine and BSI2010 records are simulated. Every Basics / DPF / Injectors preset reading
 /// moves or drifts within a plausible range; <c>latency</c> makes each live-data answer take as long as a real
 /// adapter's (the app uses 50 ms, 20-40 readings/s; tests default to none).
+/// <para>Fault snapshots (EDC17C10_BR2 LID 0x87): <c>21 87 hh ll</c> is answered for any code, echoing it, with
+/// fixed plausible values. Plain <c>21 87</c> is answered with the module's most recent demo fault: the
+/// simulator asks the inner channel (the demo recording) for the module's fault list (<c>19 02 09</c>, then
+/// <c>17 FF 00</c>) and uses the last code; with no fault there it gives no answer.</para>
 /// </summary>
 public sealed class LiveSimulatorChannel : IDiagnosticChannel
 {
     private const ushort ObdRequestId = 0x7E0;
     private const string EngineModule = "engine", EngineModel = "EDC17C10_BR2";
     private const string BsiModule = "bsi", BsiModel = "BSI2010";
+    private const byte SnapshotLid = 0x87;
 
     private readonly IDiagnosticChannel _inner;
     private readonly TimeProvider _clock;
@@ -22,6 +28,7 @@ public sealed class LiveSimulatorChannel : IDiagnosticChannel
     private readonly Dictionary<byte, ReadingDefinition> _obd = new();
     private readonly Dictionary<(ReadingService, ushort), List<ReadingDefinition>> _records = new();
     private readonly Dictionary<(ReadingService, ushort), List<IdentificationRecord>> _identification = new();
+    private readonly SnapshotRecord? _snapshot;
 
     public LiveSimulatorChannel(IDiagnosticChannel inner, ReadingCatalog catalog, TimeProvider? clock = null, TimeSpan? latency = null)
     {
@@ -41,6 +48,8 @@ public sealed class LiveSimulatorChannel : IDiagnosticChannel
             if (!_records.TryGetValue(key, out var list)) _records[key] = list = new();
             list.Add(r);
         }
+
+        _snapshot = catalog.Snapshots(EngineModule, EngineModel).FirstOrDefault(s => s.Lid == SnapshotLid);
 
         foreach (var i in catalog.Identification(EngineModule).Where(i => i.EcuModel == EngineModel)
                      .Concat(catalog.Identification(BsiModule).Where(i => i.EcuModel == BsiModel)))
@@ -69,6 +78,15 @@ public sealed class LiveSimulatorChannel : IDiagnosticChannel
         {
             if (requestId == ObdRequestId && request[0] == 0x01 && request.Length == 2)
                 return AnswerObd(request[1], t);
+            if (_snapshot is not null && request[0] == 0x21 && request.Length is 2 or 4 && request[1] == SnapshotLid
+                && requestId != ObdRequestId)
+            {
+                var code = request.Length == 4
+                    ? (ushort)((request[2] << 8) | request[3])
+                    : await LatestDemoFaultAsync(requestId, responseId, timeout, ct)
+                      ?? throw new NoResponseException("Simulator: no fault snapshot stored (NO DATA)");
+                return new byte[] { 0x61, SnapshotLid }.Concat(SnapshotData(_snapshot, code)).ToArray();
+            }
             if (request[0] == 0x21 && request.Length == 2 && TryRecord(ReadingService.Kwp21, request[1], t, out var kwp))
                 return new byte[] { 0x61, request[1] }.Concat(kwp).ToArray();
             if (request[0] == 0x22 && request.Length == 3)
@@ -85,6 +103,50 @@ public sealed class LiveSimulatorChannel : IDiagnosticChannel
             }
         }
         return await _inner.SendAsync(requestId, responseId, request, timeout, ct);
+    }
+
+    /// <summary>The last fault code in the module's demo fault list (UDS or KWP), or null when there is none.</summary>
+    private async Task<ushort?> LatestDemoFaultAsync(ushort requestId, ushort responseId, TimeSpan timeout, CancellationToken ct)
+    {
+        foreach (var (ask, decode) in new (byte[], Func<byte[], IReadOnlyList<Dtc>>)[]
+                 {
+                     (new byte[] { 0x19, 0x02, 0x09 }, DtcDecoder.DecodeUds),
+                     (new byte[] { 0x17, 0xFF, 0x00 }, DtcDecoder.DecodeKwp),
+                 })
+        {
+            try
+            {
+                var dtcs = decode(await _inner.SendAsync(requestId, responseId, ask, timeout, ct));
+                if (dtcs.Count > 0) return Convert.ToUInt16(dtcs[^1].RawHex.Replace(" ", "")[..4], 16);
+            }
+            catch (Exception ex) when (ex is NoResponseException or UnexpectedResponseException) { }
+        }
+        return null;
+    }
+
+    /// <summary>A snapshot record for <paramref name="code"/>: warm engine at a steady 70 km/h cruise.</summary>
+    private static byte[] SnapshotData(SnapshotRecord rec, ushort code)
+    {
+        var data = new byte[Math.Max(rec.RecordLength, ExtentBytes(rec.Params))];
+        WriteParam(rec.Selector, data, code);
+        foreach (var p in rec.Params.Skip(1))
+        {
+            double? value = p.Name switch
+            {
+                "ENGINE_COOLANT_TEMPERATURE" => 88,
+                "ENGINE_SPEED" => 2150,
+                "PRESSURE_RAIL" => 1050,               // bar
+                "TURBOCHARGING_PRESSURE" => 1650,      // mbar, absolute
+                "VEHICLE_SPEED" => 72,
+                "INLET_AIR_TEMPERATURE" => 31,
+                "ATMOSPHERIC_PRESSURE" => 1010,        // mbar
+                "BATTERY_VOLTAGE" => 14.05,
+                "VEHICLE_MILEAGE_WHEN_FAULT_APPEARED" => 98765,
+                _ => null,
+            };
+            WriteParam(p, data, value is null ? StaticRaw(p) : Encode(p, value.Value));
+        }
+        return data;
     }
 
     private static bool IsLiveRequest(byte[] r) =>

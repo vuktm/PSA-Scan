@@ -35,6 +35,30 @@ public static class ReadingDecoder
     }
 
     /// <summary>
+    /// Decodes a fault snapshot record's values (every param but the selector), each with the record's length
+    /// check, so a record of the wrong length gives <see cref="ValueStatus.WrongModel"/> values.
+    /// Reading ids are <c>&lt;module&gt;.&lt;model&gt;.lid87.&lt;param&gt;</c>.
+    /// </summary>
+    public static IReadOnlyList<DecodedValue> DecodeSnapshot(SnapshotRecord rec, ReadOnlySpan<byte> data)
+    {
+        var values = new List<DecodedValue>();
+        foreach (var p in rec.Params.Skip(1))
+            values.Add(Decode(SnapshotParam(rec, p, rec.RecordLength), data));
+        return values;
+    }
+
+    /// <summary>The fault code a snapshot record carries (its selector), or null when it cannot be read.</summary>
+    public static long? SnapshotCode(SnapshotRecord rec, ReadOnlySpan<byte> data)
+    {
+        var v = Decode(SnapshotParam(rec, rec.Selector, -1), data);
+        return v.Status == ValueStatus.Ok && v.Number is { } n ? (long)n : null;
+    }
+
+    private static ReadingDefinition SnapshotParam(SnapshotRecord rec, ReadingParam p, int length) =>
+        new($"{rec.ModuleId}.{rec.EcuModel}.lid{rec.Lid:X2}.{p.Name}", rec.ModuleId, rec.EcuModel, p.DisplayName,
+            "Snapshot", ReadingService.Kwp21, rec.Lid, length, new[] { p }, "PSA-RE", false, null);
+
+    /// <summary>
     /// Parses PSA-RE bits notation into an absolute bit index (MSB-first from the start of data) and a length.
     /// <c>n</c> as the end byte means "to the end of data". Throws <see cref="FormatException"/> when malformed.
     /// The result may extend beyond <paramref name="dataLength"/>; callers check the range.

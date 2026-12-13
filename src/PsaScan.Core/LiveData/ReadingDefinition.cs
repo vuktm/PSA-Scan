@@ -22,3 +22,13 @@ public record ReadingDefinition(
 public record IdentificationRecord(
     string ModuleId, string EcuModel, ReadingService Service, ushort Identifier,
     IReadOnlyList<ReadingParam> Params);
+
+/// <summary>
+/// A fault snapshot (freeze frame) record, KWP local id <c>Lid</c> (0x87). <c>Params[0]</c> is the selector
+/// (the fault code the snapshot belongs to); the rest are the values that do not depend on the fault.
+/// <c>RecordLength</c> is the number of data bytes after <c>61 87</c>. From PSA-RE: always unverified.
+/// </summary>
+public record SnapshotRecord(string ModuleId, string EcuModel, byte Lid, int RecordLength, IReadOnlyList<ReadingParam> Params)
+{
+    public ReadingParam Selector => Params[0];
+}

@@ -107,4 +107,35 @@ public class ScanReportWriterTests
         ScanReportWriter.ToText("VF7ABC", "V", "A", Time, Array.Empty<ModuleScanResult>())
             .Should().Contain("Readings checked on this car\r\n  None yet\r\n");
     }
+
+    [Fact]
+    public void Report_puts_a_read_snapshot_under_its_fault()
+    {
+        var faults = new List<ScannedFault>
+        {
+            new(new Dtc("P2463", null, 0x09, "24 63 00 09"), "Soot"),
+            new(new Dtc("P0100", null, 0x04, "01 00 00 04"), "Airflow"),
+            new(new Dtc("P0101", null, 0x04, "01 01 00 04"), "Airflow 2"),
+        };
+        var snapshots = new[]
+        {
+            new ReportSnapshot("engine ecu", "24 63 00 09", new[]
+            {
+                new SnapshotLine("Engine speed", "2150 rpm"),
+                new SnapshotLine("Battery voltage", "wrong model?"),
+            }),
+            new ReportSnapshot("engine ecu", "01 00 00 04", Array.Empty<SnapshotLine>()),
+        };
+        var text = ScanReportWriter.ToText("VF7ABC", "V", "A", Time,
+            new[] { Result("Engine ECU", true, ModuleScanStatus.FaultsFound, faults) }, null, snapshots);
+
+        text.Should().Contain(
+            "  P2463  current, stored  Soot  [raw 24 63 00 09]\r\n" +
+            "         Snapshot (unverified, from the public PSA-RE list):\r\n" +
+            "           Engine speed: 2150 rpm\r\n" +
+            "           Battery voltage: wrong model?\r\n" +
+            "  P0100  pending  Airflow  [raw 01 00 00 04]\r\n" +
+            "         Snapshot: none stored\r\n" +
+            "  P0101  pending  Airflow 2  [raw 01 01 00 04]\r\n\r\n");
+    }
 }

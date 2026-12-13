@@ -7,6 +7,12 @@ namespace PsaScan.Core.Reports;
 /// <summary>A live data reading the user has marked as checked on their car.</summary>
 public record CheckedReading(string Id, string Name, string? EcuModel);
 
+/// <summary>One value of a fault snapshot, already worded for the report (e.g. "2150 rpm", "wrong model?").</summary>
+public record SnapshotLine(string Name, string Value);
+
+/// <summary>A fault snapshot that was read: the fault is found by module id and raw bytes. No lines = none stored.</summary>
+public record ReportSnapshot(string ModuleId, string RawHex, IReadOnlyList<SnapshotLine> Lines);
+
 /// <summary>Builds the plain-text fault report that the user saves and compares with other tools.</summary>
 public static class ScanReportWriter
 {
@@ -14,7 +20,8 @@ public static class ScanReportWriter
 
     public static string ToText(string? vin, string vehicleName, string adapter,
         DateTimeOffset time, IReadOnlyList<ModuleScanResult> results,
-        IReadOnlyList<CheckedReading>? checkedReadings = null)
+        IReadOnlyList<CheckedReading>? checkedReadings = null,
+        IReadOnlyList<ReportSnapshot>? snapshots = null)
     {
         var sb = new StringBuilder();
         var v = typeof(ScanReportWriter).Assembly.GetName().Version ?? new Version(0, 0, 0);
@@ -38,6 +45,16 @@ public static class ScanReportWriter
                 var stateText = states.Count > 0 ? string.Join(", ", states) : "no state flags";
                 sb.Append("  ").Append(f.Dtc.Code.PadRight(7)).Append(stateText).Append("  ").Append(f.Description)
                   .Append("  [raw ").Append(f.Dtc.RawHex).Append(']').Append(Eol);
+                var snap = snapshots?.FirstOrDefault(x => x.ModuleId == r.Module.Id && x.RawHex == f.Dtc.RawHex);
+                if (snap is null) continue;
+                if (snap.Lines.Count == 0)
+                {
+                    sb.Append("         Snapshot: none stored").Append(Eol);
+                    continue;
+                }
+                sb.Append("         Snapshot (unverified, from the public PSA-RE list):").Append(Eol);
+                foreach (var l in snap.Lines)
+                    sb.Append("           ").Append(l.Name).Append(": ").Append(l.Value).Append(Eol);
             }
             sb.Append(Eol);
         }

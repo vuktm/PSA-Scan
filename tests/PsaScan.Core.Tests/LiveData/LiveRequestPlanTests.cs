@@ -84,7 +84,7 @@ public class LiveRequestPlanTests
 
     [Theory]
     [InlineData("10 03")] [InlineData("10 C0")] [InlineData("3E 00")] [InlineData("3E")]
-    [InlineData("22 F1 90")] [InlineData("21 A0")] [InlineData("01 0C")]
+    [InlineData("22 F1 90")] [InlineData("21 A0")] [InlineData("01 0C")] [InlineData("21 87 12 34")]
     public void Accepts_permitted_forms(string hex) =>
         LiveRequestPlan.IsAllowed(Convert.FromHexString(hex.Replace(" ", ""))).Should().BeTrue();
 
@@ -93,6 +93,7 @@ public class LiveRequestPlanTests
     [InlineData("30 00 00")] [InlineData("27 01")] [InlineData("22 F1 90 00")] [InlineData("22 F1")]
     [InlineData("21")] [InlineData("21 01 02")] [InlineData("01")] [InlineData("01 0C 0D")]
     [InlineData("10 01")] [InlineData("10 03 00")] [InlineData("3E 01")] [InlineData("3E 00 00")]
+    [InlineData("21 87 12")] [InlineData("21 88 12 34")] [InlineData("21 A0 12 34")] [InlineData("21 87 12 34 56")]
     public void Rejects_writes_and_routines(string hex) =>
         LiveRequestPlan.IsAllowed(Convert.FromHexString(hex.Replace(" ", ""))).Should().BeFalse();
 }

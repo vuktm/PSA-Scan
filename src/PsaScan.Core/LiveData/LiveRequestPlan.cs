@@ -56,7 +56,10 @@ public static class LiveRequestPlan
         _ => throw new ArgumentException($"Reading '{r.Id}' has unsupported service {r.Service}."),
     };
 
-    /// <summary>True only for 10 03, 10 C0, 3E 00, 3E, 22 hh ll, 21 xx and 01 xx.</summary>
+    /// <summary>
+    /// True only for 10 03, 10 C0, 3E 00, 3E, 22 hh ll, 21 xx, 01 xx and the fault snapshot read
+    /// 21 87 hh ll (LID 0x87 with a fault code; no other LID takes options).
+    /// </summary>
     public static bool IsAllowed(byte[] payload) => payload.Length switch
     {
         1 => payload[0] == 0x3E,
@@ -64,6 +67,7 @@ public static class LiveRequestPlan
              || (payload[0] == 0x3E && payload[1] == 0x00)
              || payload[0] is 0x21 or 0x01,
         3 => payload[0] == 0x22,
+        4 => payload[0] == 0x21 && payload[1] == 0x87,
         _ => false,
     };
 }

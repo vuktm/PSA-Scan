@@ -29,6 +29,7 @@ TYPE_MAP = {
     "sint": "int", "int8": "int", "int16": "int", "int24": "int",
     "bool": "bool", "enum": "enum", "bcd": "bcd", "bytes": "bytes", "str": "str",
 }
+SNAPSHOT_LID = 0x87  # KWP fault snapshot (freeze frame) record: see snapshot_params()
 DPF = re.compile(r"particul|regenerat|additive|soot", re.I)
 INJECTORS = re.compile(r"inject|rail", re.I)
 
@@ -111,7 +112,34 @@ def convert_param(name, p):
 def new_stats():
     return {"records": 0, "kept": 0, "identification": 0, "skipped-mux": 0, "skipped-mapped": 0,
             "skipped-bits": 0, "skipped-type": 0, "skipped-service": 0, "skipped-kind": 0,
-            "skipped-access": 0, "alternatives-noted": 0}
+            "skipped-access": 0, "alternatives-noted": 0, "snapshots": 0}
+
+
+def snapshot_params(rec):
+    """Fault snapshot record (LID 0x87): the selector (fault code) first, then every param whose meaning does
+    not depend on the fault. PSA-RE marks fault-dependent params with a 'mux' key, or (at the pinned commit)
+    gives those bytes other names or bits in an 'alternatives' layout; both kinds are left out. Returns
+    (selector name, [param dicts]) or (None, [])."""
+    params = rec.get("params") or {}
+    alts = [a.get("params") or {} for a in rec.get("alternatives") or [] if isinstance(a, dict)]
+    selector, kept = None, []
+    for name, p in params.items():
+        if not isinstance(p, dict) or p.get("unused") or "mux" in p:
+            continue
+        if not all(isinstance(a.get(name), dict) and str(a[name].get("bits")) == str(p.get("bits")) for a in alts):
+            continue
+        param, _ = convert_param(name, p)
+        if param is None:
+            continue
+        if p.get("mux_selector"):
+            if selector is not None:
+                return None, []
+            selector = param
+        else:
+            kept.append(param)
+    if selector is None:
+        return None, []
+    return selector["name"], [selector] + kept
 
 
 def record_files(model_dir):
@@ -123,7 +151,7 @@ def record_files(model_dir):
 
 
 def convert_model(psa_re, module, model, model_dirs, short_commit, stats):
-    readings, identification, seen = [], [], set()
+    readings, identification, snapshots, seen = [], [], [], set()
     for model_dir in model_dirs:
         for path, key, service in record_files(model_dir):
             rec = load_yaml(path) or {}
@@ -144,10 +172,23 @@ def convert_model(psa_re, module, model, model_dirs, short_commit, stats):
             if "mapped" in rec:
                 stats["skipped-mapped"] += 1
                 continue
+            ident = rec[key]
             if any(isinstance(p, dict) and (p.get("mux_selector") or "mux" in p) for p in params.values()):
+                if key == "lid" and ident == SNAPSHOT_LID and ("lid", ident) not in seen:
+                    selector, kept = snapshot_params(rec)
+                    if selector is not None:
+                        seen.add((key, ident))
+                        length = rec.get("length")
+                        snapshots.append({
+                            "id": f"{module}.{model}.lid{ident:02X}",
+                            "name": english(rec.get("display_name")) or rec.get("name") or "Fault snapshot",
+                            "service": service, "identifier": f"0x{ident:02X}",
+                            "recordLength": -1 if length is None else length,
+                            "verified": False, "selector": selector, "params": kept})
+                        stats["snapshots"] += 1
+                        continue
                 stats["skipped-mux"] += 1
                 continue
-            ident = rec[key]
             hexid = f"{ident:02X}" if key == "lid" else f"{ident:04X}"
             if (key, ident) in seen:
                 continue  # same identifier in an earlier architecture folder wins
@@ -195,7 +236,7 @@ def convert_model(psa_re, module, model, model_dirs, short_commit, stats):
                 stats["kept"] += 1
     rel = "; ".join(os.path.relpath(d, psa_re).replace(os.sep, "/") for d in model_dirs)
     return {"moduleId": module, "ecuModel": model, "source": f"PSA-RE {short_commit} {rel}",
-            "readings": readings, "identification": identification}
+            "readings": readings, "identification": identification, "snapshots": snapshots}
 
 
 def resolve_node(psa_re, phase, spec):
@@ -219,10 +260,11 @@ def dump(data):
              f'"moduleId":{one(data["moduleId"])},',
              f'"ecuModel":{one(data["ecuModel"])},',
              f'"source":{one(data["source"])},']
-    for key in ("readings", "identification"):
+    keys = ["readings", "identification"] + (["snapshots"] if data.get("snapshots") else [])
+    for key in keys:
         items = data[key]
         body = ",\n".join(one(i) for i in items)
-        sep = "," if key == "readings" else ""
+        sep = "," if key != keys[-1] else ""
         lines.append(f'"{key}":[\n{body}\n]{sep}' if items else f'"{key}":[]{sep}')
     lines.append("}")
     return "\n".join(lines) + "\n"
@@ -271,7 +313,7 @@ def convert(psa_re, config, out, check_commit=True):
                 if r["id"] in all_ids:
                     raise ConfigError(f"duplicate reading id {r['id']}")
                 all_ids.add(r["id"])
-            if not data["readings"] and not data["identification"]:
+            if not data["readings"] and not data["identification"] and not data["snapshots"]:
                 summary["problems"].append(f"{key}: nothing to keep; no file written")
                 continue
             target = os.path.join(readings_dir, module)
@@ -283,7 +325,7 @@ def convert(psa_re, config, out, check_commit=True):
 
 def print_summary(summary, out=sys.stdout):
     cols = ["kept", "identification", "skipped-mux", "skipped-mapped", "skipped-bits", "skipped-type",
-            "skipped-service", "skipped-kind", "skipped-access", "alternatives-noted"]
+            "skipped-service", "skipped-kind", "skipped-access", "alternatives-noted", "snapshots"]
     for key, s in summary["models"].items():
         print(f"{key}: {s['records']} records; " + ", ".join(f"{c} {s[c]}" for c in cols), file=out)
     totals = {c: sum(s[c] for s in summary["models"].values()) for c in cols}

@@ -2,7 +2,7 @@ lid: 0x87
 name: 'LID_87'
 kind: 'other'
 access: 'read'
-length: 3
+length: 8
 params:
   DTC_CODE:
     bits: '1.7-2.0'
@@ -14,3 +14,36 @@ params:
       en: 'Engine coolant temperature'
     type: 'uint'
     offset: -40
+    units: '°C'
+  MILEAGE:
+    bits: '4.7-6.0'
+    comment:
+      en: 'Vehicle mileage when the fault appeared'
+    type: 'uint'
+    units: 'km'
+  FAULT_VALUE:
+    bits: '7.7-7.0'
+    mux: [0x0001]
+    type: 'uint'
+  OTHER_PER_FAULT:
+    bits: '8.7-8.0'
+    alt_names: ['SOMETHING_ELSE']
+    type: 'uint'
+alternatives:
+  - note:
+      en: 'Other reading of the same bytes'
+    params:
+      DTC_CODE:
+        bits: '1.7-2.0'
+        type: 'uint'
+        mux_selector: true
+      COOLANT:
+        bits: '3.7-3.0'
+        type: 'uint'
+        offset: -40
+      MILEAGE:
+        bits: '4.7-6.0'
+        type: 'uint'
+      SOMETHING_ELSE:
+        bits: '8.7-8.0'
+        type: 'uint'

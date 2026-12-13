@@ -14,6 +14,7 @@ public class ReadingCatalog
     private readonly Dictionary<string, ReadingDefinition> _byId;
     private readonly Dictionary<(string Module, string Model), List<ReadingDefinition>> _models;
     private readonly Dictionary<string, List<IdentificationRecord>> _identification;
+    private readonly Dictionary<(string Module, string Model), List<SnapshotRecord>> _snapshots;
 
     public IReadOnlyList<ReadingDefinition> Standard { get; }
 
@@ -21,8 +22,10 @@ public class ReadingCatalog
         IReadOnlyList<ReadingDefinition> standard,
         Dictionary<(string, string), List<ReadingDefinition>> models,
         Dictionary<string, List<IdentificationRecord>> identification,
-        Dictionary<string, ReadingDefinition> byId)
+        Dictionary<string, ReadingDefinition> byId,
+        Dictionary<(string, string), List<SnapshotRecord>> snapshots)
     {
+        _snapshots = snapshots;
         Standard = standard;
         _models = models;
         _identification = identification;
@@ -36,9 +39,11 @@ public class ReadingCatalog
         var byId = new Dictionary<string, ReadingDefinition>(StringComparer.Ordinal);
         var models = new Dictionary<(string, string), List<ReadingDefinition>>();
         var ident = new Dictionary<string, List<IdentificationRecord>>(StringComparer.Ordinal);
+        var snaps = new Dictionary<(string, string), List<SnapshotRecord>>();
 
         var stdFile = Path.Combine(dataRoot, "obd", "mode01.json");
         var std = LoadFile(stdFile, standard: true);
+        if (std.Snapshots.Count > 0) throw new DatabaseException(stdFile, "standard readings cannot have snapshots");
         var standard = new List<ReadingDefinition>();
         foreach (var r in std.Readings) { Register(byId, r, stdFile); standard.Add(r); }
 
@@ -49,16 +54,17 @@ public class ReadingCatalog
             {
                 foreach (var file in Directory.GetFiles(moduleDir, "*.json").OrderBy(f => f, StringComparer.Ordinal))
                 {
-                    var (readings, ids, moduleId, model) = LoadFile(file, standard: false);
+                    var (readings, ids, moduleId, model, snapshots) = LoadFile(file, standard: false);
                     var list = new List<ReadingDefinition>();
                     foreach (var r in readings) { Register(byId, r, file); list.Add(r); }
                     models[(moduleId, model!)] = list;
                     if (!ident.TryGetValue(moduleId, out var il)) ident[moduleId] = il = new();
                     il.AddRange(ids);
+                    snaps[(moduleId, model!)] = snapshots;
                 }
             }
         }
-        return new ReadingCatalog(standard, models, ident, byId);
+        return new ReadingCatalog(standard, models, ident, byId, snaps);
     }
 
     public IReadOnlyList<string> ModelsFor(string moduleId) =>
@@ -77,6 +83,10 @@ public class ReadingCatalog
     public IReadOnlyList<IdentificationRecord> Identification(string moduleId) =>
         _identification.TryGetValue(moduleId, out var l) ? l : Array.Empty<IdentificationRecord>();
 
+    /// <summary>Fault snapshot records (LID 0x87) of one ECU model; empty when it has none.</summary>
+    public IReadOnlyList<SnapshotRecord> Snapshots(string moduleId, string model) =>
+        _snapshots.TryGetValue((moduleId, model), out var l) ? l : Array.Empty<SnapshotRecord>();
+
     public ReadingDefinition? Find(string id) => _byId.GetValueOrDefault(id);
 
     private static void Register(Dictionary<string, ReadingDefinition> byId, ReadingDefinition r, string file)
@@ -85,8 +95,8 @@ public class ReadingCatalog
             throw new DatabaseException(file, $"duplicate reading id '{r.Id}'");
     }
 
-    private static (List<ReadingDefinition> Readings, List<IdentificationRecord> Ident, string ModuleId, string? Model)
-        LoadFile(string file, bool standard)
+    private static (List<ReadingDefinition> Readings, List<IdentificationRecord> Ident, string ModuleId, string? Model,
+        List<SnapshotRecord> Snapshots) LoadFile(string file, bool standard)
     {
         var dto = Read(file);
         var moduleId = Required(dto.ModuleId, "moduleId", file);
@@ -114,7 +124,22 @@ public class ReadingCatalog
             idents.Add(new IdentificationRecord(moduleId, model ?? "", ParseService(r.Service, id, file),
                 ParseIdentifier(r.Identifier, id, file), ParseParams(r.Params, id, file)));
         }
-        return (readings, idents, moduleId, model);
+        var snapshots = new List<SnapshotRecord>();
+        foreach (var r in dto.Snapshots ?? new())
+        {
+            var id = Required(r.Id, "snapshot id", file);
+            if (ParseService(r.Service, id, file) != ReadingService.Kwp21)
+                throw new DatabaseException(file, $"snapshot '{id}': only kwp21 snapshots are supported");
+            var lid = ParseIdentifier(r.Identifier, id, file);
+            if (lid > 0xFF) throw new DatabaseException(file, $"snapshot '{id}': bad local id");
+            if (r.RecordLength is null) throw new DatabaseException(file, $"snapshot '{id}': missing 'recordLength'");
+            var ps = ParseParams(r.Params, id, file);
+            var selector = Required(r.Selector, $"snapshot '{id}' selector", file);
+            if (ps.Count == 0 || ps[0].Name != selector)
+                throw new DatabaseException(file, $"snapshot '{id}': the first param must be the selector '{selector}'");
+            snapshots.Add(new SnapshotRecord(moduleId, model ?? "", (byte)lid, r.RecordLength.Value, ps));
+        }
+        return (readings, idents, moduleId, model, snapshots);
     }
 
     private static List<ReadingParam> ParseParams(List<ParamDto>? dtos, string readingId, string file)
@@ -209,6 +234,7 @@ public class ReadingCatalog
         public string? Source { get; set; }
         public List<ReadingDto>? Readings { get; set; }
         public List<ReadingDto>? Identification { get; set; }
+        public List<ReadingDto>? Snapshots { get; set; }
     }
 
     private class ReadingDto
@@ -221,6 +247,7 @@ public class ReadingCatalog
         public int? RecordLength { get; set; }
         public bool? Verified { get; set; }
         public string? Notes { get; set; }
+        public string? Selector { get; set; }
         public List<ParamDto>? Params { get; set; }
     }
 

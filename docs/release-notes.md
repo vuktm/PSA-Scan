@@ -15,7 +15,8 @@ A new **Live data** page shows what your car is reporting right now, as a table 
 - **Mark as checked on my car:** tick a reading once you know it matches another tool. It is remembered and listed in your saved report.
 - **Engine type:** PSA Scan works out whether you have a Bosch or Continental engine computer. If it cannot, it asks you to pick.
 
-<!-- fault snapshots -->
+- **Fault snapshots:** on the Faults page, an engine fault has a **Show snapshot** button. It reads the values the engine stored when the fault appeared (revs, rail pressure, boost, coolant, speed, battery, mileage and more) and lists them under the fault, each with ⚠. A snapshot you read also goes into the saved report. Choose your engine type on the Live data page first.
+- The way PSA Scan asks for a snapshot comes from public sources and has not yet been checked against a Launch or dealer tool, so treat the values as unverified until then. It only reads; nothing on the car is changed.
 <!-- injector balance -->
 <!-- comparison -->
 <!-- auto-record -->

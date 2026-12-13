@@ -5,7 +5,8 @@
              xmlns:conv="using:PsaScan.App.Converters"
              x:Class="PsaScan.App.Views.FaultsPage"
              x:DataType="vm:FaultsViewModel">
-    <!-- DataContext: FaultsViewModel (set by MainWindow); each row: ModuleRowViewModel; each fault: ScannedFault. -->
+    <!-- DataContext: FaultsViewModel (set by MainWindow); each row: ModuleRowViewModel; each fault: ScannedFault
+         (header codes) or FaultRowViewModel (expanded row, with its snapshot). -->
     <UserControl.Styles>
         <!-- Status chip colours come from the theme dictionaries in App.axaml.
              Later styles win: faults = red (default), other problems = amber,
@@ -44,6 +45,13 @@
         </Style>
         <Style Selector="Button.codeLink:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="TextBlock.unverified">
+            <Setter Property="Text" Value="⚠" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="ToolTip.Tip" Value="From the public PSA-RE list, not yet checked on your car" />
         </Style>
         <Style Selector="Expander.moduleRow">
             <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -141,51 +149,79 @@
                                     </Grid>
                                 </Expander.Header>
 
-                                <!-- Expanded row: one line per fault -->
-                                <ItemsControl x:Name="FaultList" ItemsSource="{Binding Faults}" Margin="40,2,12,6">
+                                <!-- Expanded row: one line per fault, its snapshot (if read) underneath -->
+                                <ItemsControl x:Name="FaultList" ItemsSource="{Binding FaultRows}" Margin="40,2,12,6">
                                     <ItemsControl.ItemTemplate>
-                                        <DataTemplate x:DataType="scan:ScannedFault">
-                                            <DockPanel Margin="0,4">
-                                                <!-- The code is a link: it opens the workshop documents on the Docs page. -->
-                                                <Button x:Name="CodeLink" Classes="codeLink" DockPanel.Dock="Left" Width="70"
-                                                        VerticalAlignment="Center"
-                                                        ToolTip.Tip="Open the workshop documents for this fault"
-                                                        Command="{Binding $parent[ItemsControl].((vm:ModuleRowViewModel)DataContext).OpenDocsCommand}"
-                                                        CommandParameter="{Binding}">
-                                                    <TextBlock Text="{Binding Dtc.Code}" TextDecorations="Underline"
-                                                               FontFamily="{StaticResource MonoFont}" FontWeight="SemiBold"
-                                                               Foreground="{DynamicResource SystemControlHighlightAccentBrush}" />
-                                                </Button>
-                                                <Button x:Name="RepairInfo" DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,2" FontSize="12"
-                                                        Content="Repair info" VerticalAlignment="Center"
-                                                        ToolTip.Tip="Open the workshop documents for this fault on the Docs page"
-                                                        Command="{Binding $parent[ItemsControl].((vm:ModuleRowViewModel)DataContext).OpenDocsCommand}"
-                                                        CommandParameter="{Binding}" />
-                                                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
-                                                    <Border Classes="chip faultTag current" Margin="0,0,6,0"
-                                                            ToolTip.Tip="The fault is present right now."
-                                                            IsVisible="{Binding Dtc.IsCurrent}">
-                                                        <TextBlock Text="Current" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                                    </Border>
-                                                    <Border Classes="chip faultTag" Margin="0,0,6,0"
-                                                            ToolTip.Tip="The module has stored this fault in its memory."
-                                                            IsVisible="{Binding Dtc.IsStored}">
-                                                        <TextBlock Text="Stored" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                                    </Border>
-                                                    <Border Classes="chip faultTag" Margin="0,0,6,0"
-                                                            ToolTip.Tip="Seen recently but not yet confirmed by the module."
-                                                            IsVisible="{Binding Dtc.IsPending}">
-                                                        <TextBlock Text="Pending" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                                    </Border>
+                                        <DataTemplate x:DataType="vm:FaultRowViewModel">
+                                            <StackPanel Margin="0,4">
+                                                <DockPanel>
+                                                    <!-- The code is a link: it opens the workshop documents on the Docs page. -->
+                                                    <Button x:Name="CodeLink" Classes="codeLink" DockPanel.Dock="Left" Width="70"
+                                                            VerticalAlignment="Center"
+                                                            ToolTip.Tip="Open the workshop documents for this fault"
+                                                            Command="{Binding $parent[ItemsControl].((vm:ModuleRowViewModel)DataContext).OpenDocsCommand}"
+                                                            CommandParameter="{Binding Fault}">
+                                                        <TextBlock Text="{Binding Fault.Dtc.Code}" TextDecorations="Underline"
+                                                                   FontFamily="{StaticResource MonoFont}" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource SystemControlHighlightAccentBrush}" />
+                                                    </Button>
+                                                    <Button x:Name="RepairInfo" DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,2" FontSize="12"
+                                                            Content="Repair info" VerticalAlignment="Center"
+                                                            ToolTip.Tip="Open the workshop documents for this fault on the Docs page"
+                                                            Command="{Binding $parent[ItemsControl].((vm:ModuleRowViewModel)DataContext).OpenDocsCommand}"
+                                                            CommandParameter="{Binding Fault}" />
+                                                    <!-- Engine faults only: read the values stored when the fault appeared (read-only). -->
+                                                    <Button x:Name="ShowSnapshot" DockPanel.Dock="Right" Margin="8,0,0,0" Padding="8,2" FontSize="12"
+                                                            Content="Show snapshot" VerticalAlignment="Center"
+                                                            IsVisible="{Binding IsEngineFault}"
+                                                            ToolTip.Tip="{Binding SnapshotTip}" ToolTip.ShowOnDisabled="True"
+                                                            Command="{Binding $parent[UserControl].((vm:FaultsViewModel)DataContext).ShowSnapshotCommand}"
+                                                            CommandParameter="{Binding}" />
+                                                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                        <Border Classes="chip faultTag current" Margin="0,0,6,0"
+                                                                ToolTip.Tip="The fault is present right now."
+                                                                IsVisible="{Binding Fault.Dtc.IsCurrent}">
+                                                            <TextBlock Text="Current" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                        </Border>
+                                                        <Border Classes="chip faultTag" Margin="0,0,6,0"
+                                                                ToolTip.Tip="The module has stored this fault in its memory."
+                                                                IsVisible="{Binding Fault.Dtc.IsStored}">
+                                                            <TextBlock Text="Stored" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                        </Border>
+                                                        <Border Classes="chip faultTag" Margin="0,0,6,0"
+                                                                ToolTip.Tip="Seen recently but not yet confirmed by the module."
+                                                                IsVisible="{Binding Fault.Dtc.IsPending}">
+                                                            <TextBlock Text="Pending" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                               FontFamily="{StaticResource MonoFont}" FontSize="11"
+                                                               ToolTip.Tip="Raw bytes from the module"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                                               Text="{Binding Fault.Dtc.RawHex}" />
+                                                    <TextBlock Text="{Binding Fault.Description}" TextWrapping="Wrap" VerticalAlignment="Center"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                </DockPanel>
+                                                <StackPanel x:Name="SnapshotPanel" Margin="70,4,0,0"
+                                                            IsVisible="{Binding SnapshotStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                    <TextBlock Text="{Binding SnapshotStatus}" FontSize="12" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                    <ItemsControl x:Name="SnapshotValues" ItemsSource="{Binding Snapshot}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate x:DataType="vm:SnapshotValueRow">
+                                                                <StackPanel Orientation="Horizontal" Margin="0,1">
+                                                                    <TextBlock Classes="unverified" IsVisible="{Binding IsUnverified}" />
+                                                                    <TextBlock Text="{Binding Name}" MinWidth="280" VerticalAlignment="Center"
+                                                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                                    <TextBlock Text="{Binding Value}" Margin="12,0,0,0" VerticalAlignment="Center"
+                                                                               FontFamily="{StaticResource MonoFont}"
+                                                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                                </StackPanel>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
                                                 </StackPanel>
-                                                <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center"
-                                                           FontFamily="{StaticResource MonoFont}" FontSize="11"
-                                                           ToolTip.Tip="Raw bytes from the module"
-                                                           Foreground="{DynamicResource TextSecondaryBrush}"
-                                                           Text="{Binding Dtc.RawHex}" />
-                                                <TextBlock Text="{Binding Description}" TextWrapping="Wrap" VerticalAlignment="Center"
-                                                           Foreground="{DynamicResource TextPrimaryBrush}" />
-                                            </DockPanel>
+                                            </StackPanel>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>

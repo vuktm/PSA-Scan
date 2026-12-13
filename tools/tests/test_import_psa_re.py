@@ -29,6 +29,7 @@ CONFIG = {
 FILE_KEYS = {"moduleId", "ecuModel", "source", "readings", "identification"}
 READING_KEYS = {"id", "name", "group", "service", "identifier", "recordLength", "verified", "notes", "params"}
 PARAM_KEYS = {"name", "displayName", "bits", "type", "factor", "offset", "units", "values"}
+SNAPSHOT_KEYS = {"id", "name", "service", "identifier", "recordLength", "verified", "selector", "params"}
 TYPES = {"uint", "int", "bool", "enum", "bcd", "bytes", "str"}
 
 
@@ -71,13 +72,36 @@ class ConverterTests(unittest.TestCase):
 
     def test_drops_config_and_mux_and_mapped(self):
         self.assertEqual(self.ids_for("lidC0"), [])   # config
-        self.assertEqual(self.ids_for("lid87"), [])   # mux
+        self.assertEqual(self.ids_for("lid87"), [])   # mux: snapshot list, never readings
+        self.assertEqual(self.ids_for("lidA0"), [])   # mux (not 0x87)
         self.assertEqual(self.ids_for("didF190"), [])  # mapped
         self.assertEqual(self.ids_for("lidDA"), [])   # write-only
         self.assertEqual(self.ids_for("lidE0"), [])   # sandbox never read
         s = self.summary["models"]["engine/TESTECU"]
         self.assertEqual(s["skipped-mux"], 1)
         self.assertEqual(s["skipped-mapped"], 1)
+
+    def test_lid87_goes_to_snapshots_with_selector_and_fault_independent_params(self):
+        snaps = self.engine["snapshots"]
+        self.assertEqual(len(snaps), 1)
+        s = snaps[0]
+        self.assertEqual(set(s), SNAPSHOT_KEYS)
+        self.assertEqual((s["id"], s["service"], s["identifier"], s["recordLength"]),
+                         ("engine.TESTECU.lid87", "kwp21", "0x87", 8))
+        self.assertIs(s["verified"], False)
+        self.assertEqual(s["selector"], "DTC_CODE")
+        # selector first; 'mux' params and params another layout reads differently are left out
+        self.assertEqual([p["name"] for p in s["params"]], ["DTC_CODE", "COOLANT", "MILEAGE"])
+        for p in s["params"]:
+            self.assertEqual(set(p), PARAM_KEYS)
+        self.assertEqual(s["params"][1]["offset"], -40)
+        stats = self.summary["models"]["engine/TESTECU"]
+        self.assertEqual(stats["snapshots"], 1)
+
+    def test_files_without_snapshots_have_no_snapshots_key(self):
+        path = os.path.join(self.out, "readings", "airbag", "AIRBAG1.json")
+        with open(path, encoding="utf-8") as f:
+            self.assertNotIn("snapshots", json.load(f))
 
     def test_identification_goes_to_own_list(self):
         self.assertEqual(self.ids_for("lid80"), [])
@@ -108,7 +132,7 @@ class ConverterTests(unittest.TestCase):
         self.assertEqual(g["ENGINE_SPEED"], "Other")
 
     def test_output_loads_shape(self):
-        self.assertEqual(set(self.engine), FILE_KEYS)
+        self.assertEqual(set(self.engine), FILE_KEYS | {"snapshots"})
         self.assertEqual(self.engine["moduleId"], "engine")
         self.assertEqual(self.engine["ecuModel"], "TESTECU")
         self.assertEqual(self.engine["source"], "PSA-RE b4f092c diag/AEE2010.ev/CMM/TESTECU")

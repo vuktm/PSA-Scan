@@ -49,11 +49,7 @@ public sealed partial class LiveDataViewModel
         var writer = _openRecordingFile?.Invoke(path) is { } stream
             ? LiveRecordingWriter.Create(stream, header, _clock)
             : LiveRecordingWriter.Create(path, header, _clock);
-        writer.Faulted += ex =>
-        {
-            try { _dispatch(() => OnRecordingFault(writer, ex)); }
-            catch { /* raised on the poller or timer thread: must not throw there */ }
-        };
+        writer.Faulted += ex => OnWriterFaulted(writer, ex); // never dispatches inside _recordGate
         _recordingStart = start;
         RecordingElapsed = _clock.GetUtcNow() - start;
         _lastRecordingPath = path;
@@ -71,8 +67,10 @@ public sealed partial class LiveDataViewModel
     /// <summary>Runs inside dispatch (see the Faulted handler): the whole stop starts on the UI thread.</summary>
     private void OnRecordingFault(LiveRecordingWriter writer, Exception ex)
     {
-        if (ReferenceEquals(Volatile.Read(ref _writer), writer)) _ = StopRecordingAsync(announce: false);
+        // The message first: StopRecordingAsync turns IsRecording off straight away, and whoever sees that (the page,
+        // a test) must already see why.
         StatusText = $"Recording stopped: {ex.Message}";
+        if (ReferenceEquals(Volatile.Read(ref _writer), writer)) _ = StopRecordingAsync(announce: false);
     }
 
     /// <summary>

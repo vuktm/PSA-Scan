@@ -980,7 +980,7 @@ public class LiveDataViewModelTests
     }
 
     [Fact]
-    public async Task Engine_silent_on_standard_readings_removes_them()
+    public async Task Engine_silent_on_standard_readings_keeps_them_as_no_answer()
     {
         var clock = new ManualClock();
         using var rig = LiveRig(clock, ch => new PidMaskChannel(ch) { ObdSilent = true });
@@ -991,9 +991,35 @@ public class LiveDataViewModelTests
 
         await vm.StartCommand.ExecuteAsync(null);
 
-        vm.Rows.Should().OnlyContain(r => !r.Id.StartsWith("obd.", StringComparison.Ordinal));
+        vm.Rows.Select(r => r.Id).Should().StartWith(Basics, "a support check without an answer removes nothing");
         vm.StatusText.Should().Contain("Engine did not answer standard readings");
         vm.IsRunning.Should().BeTrue("the PSA readings are still polled");
+        clock.Advance(TimeSpan.FromSeconds(2));
+        await Eventually(() => Row(vm, "obd.010C").ValueText == "no answer", "the silent standard readings say so");
+        await vm.StopCommand.ExecuteAsync(null);
+    }
+
+    [Fact]
+    public async Task Standard_readings_work_when_the_engine_answers_on_the_next_start()
+    {
+        var clock = new ManualClock();
+        PidMaskChannel? mask = null;
+        using var rig = LiveRig(clock, ch => mask = new PidMaskChannel(ch) { ObdSilent = true });
+        var vm = rig.LiveData;
+        await ConnectAsync(rig);
+        await vm.ApplyPresetCommand.ExecuteAsync("Basics");
+
+        await vm.StartCommand.ExecuteAsync(null);
+        vm.StatusText.Should().Contain("Engine did not answer standard readings");
+        await vm.StopCommand.ExecuteAsync(null);
+
+        mask!.ObdSilent = false; // the ignition is on now
+        await vm.StartCommand.ExecuteAsync(null);
+
+        vm.Rows.Select(r => r.Id).Should().Equal(Basics);
+        vm.StatusText.Should().Be("Reading live data");
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await Eventually(() => Row(vm, "obd.010C").Status == ValueStatus.Ok, "Basics rows update");
         await vm.StopCommand.ExecuteAsync(null);
     }
 
@@ -1064,9 +1090,37 @@ public class LiveDataViewModelTests
 
         clock.Advance(TimeSpan.FromSeconds(2)); // the next cycle flushes, and the disk is full
 
-        await Eventually(() => !vm.IsRecording, "a write failure stops the recording");
+        await Eventually(() => !vm.IsRecording && !vm.IsEndingRecording, "a write failure stops the recording");
         vm.StatusText.Should().Be("Recording stopped: disk full");
         vm.IsRunning.Should().BeTrue("polling carries on");
+        await vm.StopCommand.ExecuteAsync(null);
+    }
+
+    [Fact]
+    public async Task Recording_fault_is_never_dispatched_while_holding_the_record_gate()
+    {
+        // The app's dispatch is a synchronous Dispatcher.UIThread.Invoke: dispatching while the poller holds the record
+        // gate would deadlock with the UI thread waiting for the gate (StartAutoRecording).
+        var clock = new ManualClock();
+        using var rig = LiveRig(clock);
+        LiveDataViewModel? vm = null;
+        var dispatchedUnderGate = 0;
+        vm = new LiveDataViewModel(rig.Connection, Rig.LiveCatalog, rig.Settings,
+            LivePresets.Load(Path.Combine(Rig.B78Folder, "live-presets.json")), EcuSupplierMap.Load(Rig.B78Folder),
+            rig.RecordingsFolder, rig.Saver, () => Task.FromResult<string?>(null), n => Task.FromResult<string?>(n),
+            a => { if (vm is not null && Monitor.IsEntered(vm.RecordGate)) Interlocked.Increment(ref dispatchedUnderGate); a(); },
+            clock, _ => new DiskFullStream());
+        await ConnectAsync(rig);
+        await vm.ApplyPresetCommand.ExecuteAsync("Basics");
+        await vm.StartCommand.ExecuteAsync(null);
+        await vm.ToggleRecordCommand.ExecuteAsync(null);
+        vm.IsRecording.Should().BeTrue(vm.StatusText);
+
+        clock.Advance(TimeSpan.FromSeconds(2)); // the next cycle's Add flushes inside the gate, and the disk is full
+
+        await Eventually(() => !vm.IsRecording && !vm.IsEndingRecording, "a write failure stops the recording");
+        vm.StatusText.Should().Be("Recording stopped: disk full");
+        dispatchedUnderGate.Should().Be(0);
         await vm.StopCommand.ExecuteAsync(null);
     }
 

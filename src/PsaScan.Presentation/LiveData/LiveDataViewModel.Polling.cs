@@ -92,13 +92,23 @@ public sealed partial class LiveDataViewModel
     /// <summary>An engine reading of a specific ECU model, which cannot be read before the model is known.</summary>
     private bool NeedsModel(LiveReadingRowViewModel r) => r.Definition is { EcuModel: not null } d && d.ModuleId == EngineModule;
 
-    /// <summary>Swaps preset rail pressure rows for the PID the car supports; removes unsupported standard readings.</summary>
+    /// <summary>
+    /// Swaps preset rail pressure rows for the PID the car supports; removes the standard readings the car positively
+    /// reported as unsupported. With no answer to the support check (<paramref name="support"/> null: ignition off, a
+    /// slow ECU) nothing is removed or swapped: the rows show "no answer" and the check is asked again on the next Start.
+    /// </summary>
     private void ApplyPidSupport(HashSet<byte>? support, List<string> notes)
     {
+        if (support is null)
+        {
+            if (Rows.Any(r => r.Definition?.Service == ReadingService.Obd01)) notes.Add("Engine did not answer standard readings.");
+            return;
+        }
+
         foreach (var row in Rows.Where(r => r.FromRailPreset).ToList())
         {
             row.FromRailPreset = false;
-            if (support is null || RailPressureId(support) is not { } id || id == row.Id) continue;
+            if (RailPressureId(support) is not { } id || id == row.Id) continue;
             if (_rowById.ContainsKey(id)) { PresetRowReplaced(row.Id, id); RemoveRowCore(row); continue; }
             PresetRowReplaced(row.Id, id);
             var replacement = NewRow(_catalog.Find(id)!);
@@ -109,10 +119,9 @@ public sealed partial class LiveDataViewModel
         }
 
         var unsupported = Rows.Where(r => r.Definition is { Service: ReadingService.Obd01 } d
-                                          && (support is null || !support.Contains((byte)d.Identifier))).ToList();
+                                          && !support.Contains((byte)d.Identifier)).ToList();
         foreach (var r in unsupported) { PresetRowReplaced(r.Id, null); RemoveRowCore(r); }
-        if (support is null && unsupported.Count > 0) notes.Add("Engine did not answer standard readings.");
-        else if (unsupported.Count > 0) notes.Add("Not supported by this car: " + string.Join(", ", unsupported.Select(r => r.Name)) + ".");
+        if (unsupported.Count > 0) notes.Add("Not supported by this car: " + string.Join(", ", unsupported.Select(r => r.Name)) + ".");
     }
 
     /// <summary>
@@ -213,9 +222,11 @@ public sealed partial class LiveDataViewModel
                 var now = _clock.GetUtcNow();
                 lock (_recordGate)
                 {
+                    // Nothing is dispatched in here: a write failure is only captured (OnWriterFaulted)...
                     _ring.Add(cycle, now);
                     Volatile.Read(ref _writer)?.Add(cycle);
                 }
+                RaiseDeferredFault(); // ...and handled here, with the gate released
                 if (buffer.Offer(cycle, now)) _dispatch(() => ApplyPending(buffer));
             }
             if (status is not null) OnFaultStatus(status);

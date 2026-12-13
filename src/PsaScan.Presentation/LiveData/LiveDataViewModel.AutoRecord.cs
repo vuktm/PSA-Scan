@@ -27,6 +27,12 @@ public sealed partial class LiveDataViewModel
     private (DateTimeOffset Time, string Note)? _pendingFault;
     private CancellationTokenSource? _pollCts;    // the current poller's own token: cancelled to restart it
     private volatile bool _restartForAutoRecord;
+    private DeferredFault? _deferredFault;        // a writer fault raised while _recordGate was held
+
+    private sealed record DeferredFault(LiveRecordingWriter Writer, Exception Error);
+
+    /// <summary>The gate (tests check that nothing is dispatched while it is held).</summary>
+    internal object RecordGate => _recordGate;
 
     /// <summary>The toolbar toggle; remembered in the user settings.</summary>
     [ObservableProperty] private bool autoRecordOnFault;
@@ -131,6 +137,36 @@ public sealed partial class LiveDataViewModel
         {
             StatusText = $"Engine fault detected, but the recording could not start: {ex.Message}";
         }
+        RaiseDeferredFault(); // the pre-roll's write failed inside the gate: stop the recording now that it is out
+    }
+
+    /// <summary>
+    /// The writer's Faulted handler. <c>writer.Add</c> runs inside <see cref="_recordGate"/> (OnCycle on the poller
+    /// thread, StartAutoRecording on the UI thread), and the app's dispatch is a synchronous
+    /// <c>Dispatcher.UIThread.Invoke</c>: dispatching from inside the gate could deadlock with the UI thread waiting
+    /// for it. So a fault raised inside the gate is only captured here, and <see cref="RaiseDeferredFault"/> acts on it
+    /// after the gate is released.
+    /// </summary>
+    private void OnWriterFaulted(LiveRecordingWriter writer, Exception ex)
+    {
+        if (Monitor.IsEntered(_recordGate))
+        {
+            Volatile.Write(ref _deferredFault, new DeferredFault(writer, ex));
+            return;
+        }
+        DispatchRecordingFault(writer, ex);
+    }
+
+    /// <summary>Call only outside <see cref="_recordGate"/>: handles a fault captured inside it.</summary>
+    private void RaiseDeferredFault()
+    {
+        if (Interlocked.Exchange(ref _deferredFault, null) is { } f) DispatchRecordingFault(f.Writer, f.Error);
+    }
+
+    private void DispatchRecordingFault(LiveRecordingWriter writer, Exception ex)
+    {
+        try { _dispatch(() => OnRecordingFault(writer, ex)); }
+        catch { /* raised on the poller or timer thread: must not throw there */ }
     }
 
     private string AutoRecordingName()

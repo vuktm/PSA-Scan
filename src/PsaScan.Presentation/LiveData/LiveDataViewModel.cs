@@ -77,6 +77,7 @@ public sealed partial class LiveDataViewModel : ObservableObject
         _clock = clock ?? TimeProvider.System;
         _openRecordingFile = openRecordingFile;
         _connection.PropertyChanged += OnConnectionChanged;
+        autoRecordOnFault = _autoRecordOn = settings.AutoRecordOnFault;
         InjectorBalance = new InjectorBalanceViewModel(Rows, InjectorBalanceIds);
     }
 
@@ -137,6 +138,8 @@ public sealed partial class LiveDataViewModel : ObservableObject
             // A new connection (maybe another car): support and model are asked again unless stored for its VIN.
             _pidSupport = null;
             _pidChannel = null;
+            IsAutoRecordAvailable = true; // asked again with the support check
+            AutoRecordToolTip = AutoRecordTip;
             NeedsModelChoice = false;
             EngineModel = _connection.Vin is { } vin ? _settings.ModelFor(vin, EngineModule) : null;
         }

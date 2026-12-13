@@ -1,0 +1,125 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using PsaScan.Core.LiveData;
+
+namespace PsaScan.Presentation.LiveData;
+
+/// <summary>
+/// Auto-record on fault (spec 6.7): with the toggle on, the poller also reads <c>01 01</c> every 3 s. The engine light
+/// coming on, or a new stored engine code, starts a recording that begins with the last 60 s of cycles (kept in a
+/// ring buffer the whole time live data runs) and has a ⚑ marker at the moment it happened. A recording already
+/// running only gets the marker.
+/// </summary>
+public sealed partial class LiveDataViewModel
+{
+    public const string AutoRecordTip =
+        "While live data runs, watch the engine light and the number of stored engine codes (checked every 3 s). " +
+        "If the light comes on or a new code appears, a recording starts that includes the minute before, " +
+        "with a ⚑ marker where it happened.";
+    public const string AutoRecordBanner = "Engine fault detected – recording started (includes the last minute)";
+    private const string AutoRecordMarkerBanner = "Engine fault detected – marker added to the recording";
+
+    private readonly LiveCycleRing _ring = new();
+    private readonly object _recordGate = new(); // the ring and the writer switch together: no cycle lost or doubled
+    private volatile bool _autoRecordOn;
+    private FaultTrigger? _trigger;               // poller thread; null when 01 01 is not polled this run
+    private bool _recordingIsAuto;
+    private (DateTimeOffset Time, string Note)? _pendingFault;
+
+    /// <summary>The toolbar toggle; remembered in the user settings.</summary>
+    [ObservableProperty] private bool autoRecordOnFault;
+    /// <summary>False once the engine is known not to report <c>01 01</c>: the toggle is disabled, the tooltip says why.</summary>
+    [ObservableProperty] private bool isAutoRecordAvailable = true;
+    [ObservableProperty] private string autoRecordToolTip = AutoRecordTip;
+    /// <summary>The dismissable banner above the table, or null when hidden.</summary>
+    [ObservableProperty] private string? faultBanner;
+
+    partial void OnAutoRecordOnFaultChanged(bool value)
+    {
+        _autoRecordOn = value;
+        _settings.AutoRecordOnFault = value;
+        if (value && IsPolling && _trigger is null && IsAutoRecordAvailable)
+            StatusText = "Auto-record starts watching the engine light next time you press Start.";
+    }
+
+    [RelayCommand]
+    private void DismissFaultBanner() => FaultBanner = null;
+
+    /// <summary>After the PID support check: whether <c>01 01</c> can be read on this car.</summary>
+    private void ApplyAutoRecordSupport(HashSet<byte>? support)
+    {
+        IsAutoRecordAvailable = support?.Contains(EngineFaultStatus.Pid) == true;
+        AutoRecordToolTip = IsAutoRecordAvailable ? AutoRecordTip
+            : support is null
+                ? "Not available: the engine did not answer the standard OBD check, so the engine light can't be watched."
+                : "Not available: this car's engine does not report the engine light (OBD 01 01).";
+    }
+
+    /// <summary>Poller thread: one <c>01 01</c> answer. Hands a trigger to the UI thread.</summary>
+    private void OnFaultStatus(LiveSample status)
+    {
+        if (_trigger is not { } trigger || !EngineFaultStatus.TryParse(status.Raw, out var mil, out var count)) return;
+        var note = trigger.Offer(mil, count); // keeps the baseline current even while the toggle is off
+        if (note is null || !_autoRecordOn) return;
+        _dispatch(() => OnEngineFault(status.Time, note));
+    }
+
+    /// <summary>UI thread.</summary>
+    private void OnEngineFault(DateTimeOffset time, string note)
+    {
+        if (!IsPolling || !AutoRecordOnFault) return;
+        if (Volatile.Read(ref _writer) is { } writer)
+        {
+            writer.AddMarker(new Marker(time, note));
+            FaultBanner = AutoRecordMarkerBanner;
+            StatusText = $"Marker added: {note}";
+            return;
+        }
+        if (IsEndingRecording)
+        {
+            _pendingFault ??= (time, note); // the name box of the last recording is open: start once it closes
+            return;
+        }
+        StartAutoRecording(time, note);
+    }
+
+    /// <summary>A trigger waited for the name box: start now (UI thread).</summary>
+    private void StartPendingAutoRecording()
+    {
+        if (_pendingFault is not { } p) return;
+        _pendingFault = null;
+        if (IsPolling && AutoRecordOnFault && !IsRecording) StartAutoRecording(p.Time, p.Note);
+    }
+
+    private void StartAutoRecording(DateTimeOffset time, string note)
+    {
+        try
+        {
+            lock (_recordGate)
+            {
+                var cycles = _ring.Snapshot(_clock.GetUtcNow());
+                var start = cycles.Count > 0 && cycles[0][0].Time < time ? cycles[0][0].Time : time;
+                var writer = BeginRecording(start);
+                // The buffered minute first, in time order, with the marker where it happened.
+                foreach (var c in cycles.Where(c => c[0].Time <= time)) writer.Add(c);
+                writer.AddMarker(new Marker(time, note));
+                foreach (var c in cycles.Where(c => c[0].Time > time)) writer.Add(c);
+                _recordingIsAuto = true;
+                Volatile.Write(ref _writer, writer);
+            }
+            IsRecording = true;
+            FaultBanner = AutoRecordBanner;
+            StatusText = $"{note} – recording to {Path.GetFileName(_lastRecordingPath)}";
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Engine fault detected, but the recording could not start: {ex.Message}";
+        }
+    }
+
+    private string AutoRecordingName()
+    {
+        var car = _connection.SelectedVehicle?.DisplayShortName;
+        return car is null ? "Auto: engine fault" : $"{car} – Auto: engine fault";
+    }
+}

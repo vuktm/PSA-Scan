@@ -40,7 +40,7 @@ public sealed partial class LiveDataViewModel
             }
 
             var notes = new List<string>();
-            if (Rows.Any(r => r.Definition?.Service == ReadingService.Obd01))
+            if (Rows.Any(r => r.Definition?.Service == ReadingService.Obd01) || AutoRecordOnFault)
             {
                 if (_pidSupport is null || !ReferenceEquals(_pidChannel, ch))
                 {
@@ -49,6 +49,7 @@ public sealed partial class LiveDataViewModel
                 }
                 scope.Token.ThrowIfCancellationRequested();
                 ApplyPidSupport(_pidSupport, notes);
+                ApplyAutoRecordSupport(_pidSupport);
             }
 
             var modules = vehicle.Modules.Select(m => m.Id).ToHashSet();
@@ -62,6 +63,11 @@ public sealed partial class LiveDataViewModel
             }
 
             var plan = LiveRequestPlan.Build(vehicle, polled.Select(r => r.Definition!));
+            var watchFaults = AutoRecordOnFault && _pidSupport?.Contains(EngineFaultStatus.Pid) == true;
+            if (watchFaults) plan = plan.Append(EngineFaultStatus.Request(EngineModule)).ToList();
+            _trigger = watchFaults ? new FaultTrigger() : null;
+            _pendingFault = null;
+            _ring.Clear();
             _polled = polled;
             var buffer = _buffer = new LiveSampleBuffer();
             var poller = _poller = new LivePoller(ch, _timeout, _clock);
@@ -128,6 +134,9 @@ public sealed partial class LiveDataViewModel
         ApplyPending(_buffer); // the last values, e.g. the poller's final "no answer" cycle
         IsPolling = false; // before the name box can hold us up: no new recording on a poller that is gone
         await StopRecordingAsync(announce: false);
+        _pendingFault = null;
+        _trigger = null;
+        _ring.Clear();
         _poller = null;
         _cts = null;
         _scope = null;
@@ -163,8 +172,24 @@ public sealed partial class LiveDataViewModel
     {
         try
         {
-            Volatile.Read(ref _writer)?.Add(cycle);
-            if (buffer.Offer(cycle, _clock.GetUtcNow())) _dispatch(() => ApplyPending(buffer));
+            // Auto-record's 01 01 answer is not a table reading: it goes to the trigger only, never to a recording.
+            LiveSample? status = null;
+            if (cycle.Any(s => s.ReadingId == EngineFaultStatus.ReadingId))
+            {
+                status = cycle.First(s => s.ReadingId == EngineFaultStatus.ReadingId);
+                cycle = cycle.Where(s => s.ReadingId != EngineFaultStatus.ReadingId).ToList();
+            }
+            if (cycle.Count > 0)
+            {
+                var now = _clock.GetUtcNow();
+                lock (_recordGate)
+                {
+                    _ring.Add(cycle, now);
+                    Volatile.Read(ref _writer)?.Add(cycle);
+                }
+                if (buffer.Offer(cycle, now)) _dispatch(() => ApplyPending(buffer));
+            }
+            if (status is not null) OnFaultStatus(status);
         }
         catch (Exception ex)
         {

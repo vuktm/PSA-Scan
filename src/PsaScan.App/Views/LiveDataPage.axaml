@@ -103,6 +103,10 @@
                         ToolTip.Tip="Open a recording (.psalive) and play it back here; no car needed" />
                 <Button x:Name="ExportButton" Classes="tool" Content="Export CSV" Command="{Binding ExportCsvCommand}"
                         ToolTip.Tip="Save the recording as a CSV file for Excel" />
+                <!-- Auto-record on fault: off by default, remembered; disabled (tooltip says why) when 01 01 is not supported. -->
+                <CheckBox x:Name="AutoRecordToggle" Content="Auto-record on fault" Margin="4,0,8,8" VerticalAlignment="Center"
+                          IsChecked="{Binding AutoRecordOnFault, Mode=TwoWay}" IsEnabled="{Binding IsAutoRecordAvailable}"
+                          ToolTip.Tip="{Binding AutoRecordToolTip}" ToolTip.ShowOnDisabled="True" />
             </WrapPanel>
         </DockPanel>
 
@@ -127,6 +131,18 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+            </DockPanel>
+        </Border>
+
+        <!-- ===== Auto-record on fault banner (dismissable) ===== -->
+        <Border x:Name="FaultBanner" DockPanel.Dock="Top" Margin="0,0,0,8" Padding="12,8" CornerRadius="6"
+                Background="{DynamicResource ChipCriticalBackgroundBrush}"
+                IsVisible="{Binding FaultBanner, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <DockPanel>
+                <Button x:Name="DismissFaultBannerButton" DockPanel.Dock="Right" Content="Dismiss" Margin="12,0,0,0"
+                        VerticalAlignment="Center" Command="{Binding DismissFaultBannerCommand}" />
+                <TextBlock x:Name="FaultBannerText" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}" Text="{Binding FaultBanner}" />
             </DockPanel>
         </Border>
 

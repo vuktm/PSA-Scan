@@ -54,9 +54,24 @@ public class LiveSimulatorChannelTests
         }
         var expected = Cat.Standard.Select(s => (int)s.Identifier).ToHashSet();
         expected.Should().Contain(0x23);
+        expected.Add(0x01); // engine light status, for auto-record on fault (not a table reading)
         // Everything set is a real PID or a "next range" marker (0x20/0x40/0x60).
         all.Where(p => p % 0x20 != 0).Should().BeEquivalentTo(expected);
         all.Should().Contain(new[] { 0x20, 0x40 }).And.NotContain(0x60);
+    }
+
+    [Fact]
+    public async Task Answers_01_01_with_engine_light_off_and_no_codes_by_default_and_follows_the_script()
+    {
+        var (ch, _) = await Open();
+        (await Obd(ch, 0x01)).Should().Equal(0x41, 0x01, 0x00, 0x00, 0x00, 0x00);
+
+        ch.StoredEngineCodes = 2;
+        (await Obd(ch, 0x01)).Should().Equal(0x41, 0x01, 0x02, 0x00, 0x00, 0x00);
+        ch.EngineLight = true;
+        (await Obd(ch, 0x01)).Should().Equal(0x41, 0x01, 0x82, 0x00, 0x00, 0x00);
+        ch.StoredEngineCodes = 500; // clamped to the 7 bits there are
+        (await Obd(ch, 0x01))[2].Should().Be(0xFF);
     }
 
     [Fact]

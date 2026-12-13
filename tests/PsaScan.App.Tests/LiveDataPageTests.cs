@@ -623,4 +623,60 @@ public sealed class LiveDataPageTests : IDisposable
         }
         window.Close();
     }
+    [AvaloniaFact]
+    public async Task Auto_record_toggle_and_fault_banner()
+    {
+        var sink = new BindingErrorSink();
+        var previous = Logger.Sink;
+        Logger.Sink = sink;
+        try
+        {
+            var inner = CompositionRoot.DefaultChannelFactory(TestShell.DataRoot);
+            Core.Transport.Simulator.LiveSimulatorChannel? sim = null;
+            var shell = Shell(channels: s =>
+            {
+                var ch = inner(s);
+                sim = ch as Core.Transport.Simulator.LiveSimulatorChannel;
+                return ch;
+            });
+            var window = ShowWindow(shell, LivePage);
+            var live = shell.LiveData;
+            var toggle = Find<CheckBox>(window, "AutoRecordToggle");
+            var banner = Find<Border>(window, "FaultBanner");
+            toggle.IsChecked.Should().BeFalse("off by default");
+            ToolTip.GetTip(toggle).Should().Be(LiveDataViewModel.AutoRecordTip);
+            banner.IsEffectivelyVisible.Should().BeFalse();
+
+            Click(window, toggle);
+            live.AutoRecordOnFault.Should().BeTrue();
+
+            await ConnectSimulatorAsync(shell);
+            sim.Should().NotBeNull("the demo channel is the live simulator");
+            sim!.EngineLight.Should().BeFalse("demo mode keeps the engine light off");
+            await live.ApplyPresetCommand.ExecuteAsync("Basics");
+            await live.StartCommand.ExecuteAsync(null);
+            await Until(() => live.IsPolling && live.Rows[0].Status == ValueStatus.Ok, "the demo answers");
+            await Task.Delay(300); // the first 01 01 (light off) is the baseline
+            sim.EngineLight = true;
+            await Until(() => banner.IsEffectivelyVisible, "the next 01 01 (within 3 s) sees the engine light", ms: 15000);
+            Find<TextBlock>(window, "FaultBannerText").Text.Should().Be(LiveDataViewModel.AutoRecordBanner);
+            live.IsRecording.Should().BeTrue();
+            Find<Border>(window, "RecChip").IsEffectivelyVisible.Should().BeTrue();
+
+            Click(window, Find<Button>(window, "DismissFaultBannerButton"));
+            banner.IsEffectivelyVisible.Should().BeFalse();
+
+            await live.StopCommand.ExecuteAsync(null);
+            await Until(() => !live.IsRunning && !live.IsEndingRecording, "stopped");
+            var file = Directory.GetFiles(Path.Combine(_user, "recordings"), "*.psalive").Should().ContainSingle().Subject;
+            Path.GetFileName(file).Should().Be("C4 Picasso – Auto engine fault.psalive");
+            LiveRecording.Read(file).Markers.Should().ContainSingle().Which.Note.Should().Be("Engine light on");
+            window.Close();
+        }
+        finally
+        {
+            Logger.Sink = previous;
+        }
+        sink.Errors.Should().BeEmpty();
+    }
 }

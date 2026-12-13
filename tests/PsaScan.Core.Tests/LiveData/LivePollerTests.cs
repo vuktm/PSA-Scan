@@ -580,4 +580,116 @@ public class LivePollerTests
             .Should().ThrowAsync<InvalidOperationException>();
         ch.Sent.Should().BeEmpty();
     }
+    // ---------- minimum interval (auto-record's 01 01) ----------
+
+    [Fact]
+    public async Task Interval_request_is_sent_only_every_3_s_while_others_run_every_cycle()
+    {
+        var plan = Plan(R("rpm", "engine", ReadingService.Obd01, 0x0C)).Append(EngineFaultStatus.Request("engine")).ToList();
+        var ch = new FakeChannel();
+        var clock = new ManualClock();
+
+        // 1 s per cycle: 01 01 due at cycles 1, 4, 7, 10 (t = 0, 3, 6, 9 s).
+        var cycles = await Run(ch, plan, 10, clock, afterCycle: _ => clock.Advance(TimeSpan.FromSeconds(1)));
+
+        ch.Sent.Where(s => s.Data.SequenceEqual(new byte[] { 0x01, 0x0C })).Select(s => s.Cycle)
+            .Should().Equal(Enumerable.Range(1, 10));
+        ch.Sent.Where(s => s.Data.SequenceEqual(new byte[] { 0x01, 0x01 })).Select(s => s.Cycle)
+            .Should().Equal(1, 4, 7, 10);
+        // A skipped request publishes no sample at all (not a no-answer one).
+        cycles.Select(c => c.Any(s => s.ReadingId == EngineFaultStatus.ReadingId))
+            .Should().Equal(true, false, false, true, false, false, true, false, false, true);
+    }
+
+    [Fact]
+    public async Task Interval_measured_by_the_clock_not_by_cycles()
+    {
+        var plan = Plan(R("rpm", "engine", ReadingService.Obd01, 0x0C)).Append(EngineFaultStatus.Request("engine")).ToList();
+        var ch = new FakeChannel();
+        var clock = new ManualClock();
+
+        // 2999 ms after the first: not yet; 3000 ms: due.
+        await Run(ch, plan, 4, clock, afterCycle: n =>
+        {
+            if (n == 1) clock.Advance(TimeSpan.FromMilliseconds(2999));
+            if (n == 2) clock.Advance(TimeSpan.FromMilliseconds(1));
+        });
+
+        ch.Sent.Where(s => s.Data.SequenceEqual(new byte[] { 0x01, 0x01 })).Select(s => s.Cycle).Should().Equal(1, 3);
+    }
+
+    [Fact]
+    public async Task Only_interval_request_left_waits_until_due_without_back_off_or_empty_cycles()
+    {
+        // Nothing else in the plan: after the first 01 01, nothing is due for 3 s. The poller must neither spin nor
+        // publish empty cycles, and a cycle with nothing to send is not "no positive answer" (no 250 ms back-off).
+        var plan = new[] { EngineFaultStatus.Request("engine") };
+        var ch = new FakeChannel();
+        var clock = new ManualClock();
+        var poller = new LivePoller(ch, TimeSpan.FromMilliseconds(500), clock);
+        var cycles = new List<IReadOnlyList<LiveSample>>();
+        poller.CycleCompleted += c => { lock (cycles) cycles.Add(c); };
+        using var cts = new CancellationTokenSource();
+
+        var run = poller.RunAsync(plan, cts.Token);
+        (await clock.TimerCreated.WaitAsync(Guard)).Should().BeTrue("the poller waits for the next due time");
+        lock (cycles) cycles.Should().HaveCount(1);
+        ch.Sent.Should().HaveCount(1);
+
+        clock.Advance(LivePoller.NoAnswerBackOff);
+        ch.Sent.Should().HaveCount(1, "the wait is until 01 01 is due, not a 250 ms back-off");
+        clock.Advance(TimeSpan.FromSeconds(3) - LivePoller.NoAnswerBackOff);
+        (await clock.TimerCreated.WaitAsync(Guard)).Should().BeTrue();
+        ch.Sent.Should().HaveCount(2);
+        lock (cycles)
+        {
+            cycles.Should().HaveCount(2);
+            cycles.Should().OnlyContain(c => c.Count == 1 && c[0].Value.Status == ValueStatus.Ok);
+        }
+
+        cts.Cancel();
+        await run.WaitAsync(Guard);
+    }
+
+    [Fact]
+    public async Task Skipped_interval_request_does_not_cause_back_off_when_others_answer()
+    {
+        var plan = Plan(R("rpm", "engine", ReadingService.Obd01, 0x0C)).Append(EngineFaultStatus.Request("engine")).ToList();
+        var ch = new FakeChannel();
+        var clock = new ManualClock();
+        var poller = new LivePoller(ch, TimeSpan.FromMilliseconds(500), clock);
+
+        await Run(ch, plan, 20, clock, poller: poller);
+
+        clock.TimerCreated.CurrentCount.Should().Be(0, "every cycle had a positive answer: no back-off, no wait");
+        ch.Sent.Count(s => s.Data[1] == 0x01).Should().Be(1, "the clock never moved");
+    }
+
+    [Fact]
+    public async Task Interval_request_with_no_answer_still_waits_its_interval_and_others_back_off_normally()
+    {
+        var plan = Plan(R("rpm", "engine", ReadingService.Obd01, 0x0C)).Append(EngineFaultStatus.Request("engine")).ToList();
+        var ch = new FakeChannel { Respond = (id, req) => req[1] == 0x01 ? throw new NoResponseException("x") : FakeChannel.Positive(id, req) };
+        var clock = new ManualClock();
+
+        await Run(ch, plan, 6, clock, afterCycle: _ => clock.Advance(TimeSpan.FromSeconds(1)));
+
+        ch.Sent.Where(s => s.Data.SequenceEqual(new byte[] { 0x01, 0x01 })).Select(s => s.Cycle).Should().Equal(1, 4);
+    }
+
+    [Fact]
+    public void Engine_fault_status_decodes_mil_and_count()
+    {
+        EngineFaultStatus.TryParse(new byte[] { 0x82, 0x07, 0, 0 }, out var mil, out var count).Should().BeTrue();
+        (mil, count).Should().Be((true, 2));
+        EngineFaultStatus.TryParse(new byte[] { 0x7F, 0, 0, 0 }, out mil, out count).Should().BeTrue();
+        (mil, count).Should().Be((false, 127));
+        EngineFaultStatus.TryParse(null, out _, out _).Should().BeFalse();
+        EngineFaultStatus.TryParse(Array.Empty<byte>(), out _, out _).Should().BeFalse();
+        var req = EngineFaultStatus.Request("engine");
+        req.Payload.Should().Equal(0x01, 0x01);
+        (req.RequestId, req.ResponseId).Should().Be(((ushort)0x7E0, (ushort)0x7E8));
+        req.MinInterval.Should().Be(TimeSpan.FromSeconds(3));
+        LiveRequestPlan.IsAllowed(req.Payload).Should().BeTrue();
+    }
 }

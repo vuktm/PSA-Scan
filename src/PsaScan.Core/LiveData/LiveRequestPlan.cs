@@ -5,7 +5,14 @@ namespace PsaScan.Core.LiveData;
 /// <summary>One read request shared by every selected reading with the same (module, service, identifier).</summary>
 public record LiveRequest(
     string ModuleId, ushort RequestId, ushort ResponseId, ReadingService Service,
-    byte[] Payload, IReadOnlyList<ReadingDefinition> Readings);
+    byte[] Payload, IReadOnlyList<ReadingDefinition> Readings)
+{
+    /// <summary>
+    /// Null: sent every cycle. Otherwise sent at most this often (by the poller's clock); in the cycles between, the
+    /// request is skipped and gives no samples at all.
+    /// </summary>
+    public TimeSpan? MinInterval { get; init; }
+}
 
 /// <summary>Groups selected readings into requests and guards that live data only ever sends read-only services.</summary>
 public static class LiveRequestPlan

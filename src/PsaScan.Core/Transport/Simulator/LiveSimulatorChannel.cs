@@ -13,6 +13,8 @@ namespace PsaScan.Core.Transport.Simulator;
 /// fixed plausible values. Plain <c>21 87</c> is answered with the module's most recent demo fault: the
 /// simulator asks the inner channel (the demo recording) for the module's fault list (<c>19 02 09</c>, then
 /// <c>17 FF 00</c>) and uses the last code; with no fault there it gives no answer.</para>
+/// <para><c>01 01</c> (engine light and stored-code count, for auto-record on fault) is answered from
+/// <see cref="EngineLight"/> and <see cref="StoredEngineCodes"/>: light off, no codes, unless a test scripts them.</para>
 /// </summary>
 public sealed class LiveSimulatorChannel : IDiagnosticChannel
 {
@@ -59,6 +61,18 @@ public sealed class LiveSimulatorChannel : IDiagnosticChannel
             list.Add(i);
         }
     }
+
+    private volatile bool _engineLight;
+    private volatile int _storedEngineCodes;
+
+    /// <summary>
+    /// Engine light (MIL) reported by <c>01 01</c> (auto-record on fault). Off by default, also in demo mode; tests
+    /// set it to script a fault. Thread-safe.
+    /// </summary>
+    public bool EngineLight { get => _engineLight; set => _engineLight = value; }
+
+    /// <summary>Number of stored engine codes reported by <c>01 01</c> (0–127; more is clamped). 0 by default.</summary>
+    public int StoredEngineCodes { get => _storedEngineCodes; set => _storedEngineCodes = Math.Clamp(value, 0, 0x7F); }
 
     public string Description => _inner.Description;
     public bool IsOpen => _inner.IsOpen;
@@ -171,11 +185,13 @@ public sealed class LiveSimulatorChannel : IDiagnosticChannel
             {
                 var supported = k == 32
                     ? _obd.Keys.Any(p => p > pid + 0x20)
-                    : _obd.ContainsKey((byte)(pid + k));
+                    : _obd.ContainsKey((byte)(pid + k)) || pid + k == EngineFaultStatus.Pid;
                 if (supported) bitmap[(k - 1) / 8] |= (byte)(0x80 >> ((k - 1) % 8));
             }
             return new byte[] { 0x41, pid }.Concat(bitmap).ToArray();
         }
+        if (pid == EngineFaultStatus.Pid)
+            return new byte[] { 0x41, pid, (byte)((EngineLight ? 0x80 : 0) | StoredEngineCodes), 0x00, 0x00, 0x00 };
         if (!_obd.TryGetValue(pid, out var def))
             throw new NoResponseException($"Simulator: PID {pid:X2} not supported (NO DATA)");
         var data = new byte[def.RecordLength];

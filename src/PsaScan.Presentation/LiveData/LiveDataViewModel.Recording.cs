@@ -23,30 +23,41 @@ public sealed partial class LiveDataViewModel
         }
         try
         {
-            Directory.CreateDirectory(_recordingsFolder);
-            var path = NewRecordingPath();
-            var header = new RecordingHeader(AppVersion, _connection.Vin, _connection.Channel?.Description ?? "Unknown",
-                _clock.GetUtcNow(), _polled.Select(r => new RecordedReading(r.Id, r.Name, r.Units.Length == 0 ? null : r.Units,
-                    r.Definition?.Source ?? "", r.Verified, _settings.IsChecked(r.Id))).ToList());
-            var writer = _openRecordingFile?.Invoke(path) is { } stream
-                ? LiveRecordingWriter.Create(stream, header, _clock)
-                : LiveRecordingWriter.Create(path, header, _clock);
-            writer.Faulted += ex =>
-            {
-                try { _dispatch(() => OnRecordingFault(writer, ex)); }
-                catch { /* raised on the poller or timer thread: must not throw there */ }
-            };
-            _recordingStart = _clock.GetUtcNow();
-            RecordingElapsed = TimeSpan.Zero;
-            _lastRecordingPath = path;
+            var writer = BeginRecording(_clock.GetUtcNow());
+            _recordingIsAuto = false;
             Volatile.Write(ref _writer, writer);
             IsRecording = true;
-            StatusText = $"Recording to {Path.GetFileName(path)}";
+            StatusText = $"Recording to {Path.GetFileName(_lastRecordingPath)}";
         }
         catch (Exception ex)
         {
             StatusText = $"Could not start recording: {ex.Message}";
         }
+    }
+
+    /// <summary>
+    /// Creates the recording file and its writer (not yet receiving cycles: the caller publishes it in
+    /// <c>_writer</c>). <paramref name="start"/> is the header's start: now, or the first pre-roll cycle's time.
+    /// </summary>
+    private LiveRecordingWriter BeginRecording(DateTimeOffset start)
+    {
+        Directory.CreateDirectory(_recordingsFolder);
+        var path = NewRecordingPath();
+        var header = new RecordingHeader(AppVersion, _connection.Vin, _connection.Channel?.Description ?? "Unknown",
+            start, _polled.Select(r => new RecordedReading(r.Id, r.Name, r.Units.Length == 0 ? null : r.Units,
+                r.Definition?.Source ?? "", r.Verified, _settings.IsChecked(r.Id))).ToList());
+        var writer = _openRecordingFile?.Invoke(path) is { } stream
+            ? LiveRecordingWriter.Create(stream, header, _clock)
+            : LiveRecordingWriter.Create(path, header, _clock);
+        writer.Faulted += ex =>
+        {
+            try { _dispatch(() => OnRecordingFault(writer, ex)); }
+            catch { /* raised on the poller or timer thread: must not throw there */ }
+        };
+        _recordingStart = start;
+        RecordingElapsed = _clock.GetUtcNow() - start;
+        _lastRecordingPath = path;
+        return writer;
     }
 
     private string NewRecordingPath()
@@ -74,16 +85,25 @@ public sealed partial class LiveDataViewModel
         var writer = Interlocked.Exchange(ref _writer, null); // no more samples from here on
         IsRecording = false;
         if (writer is null) return;
+        var auto = _recordingIsAuto;
+        _recordingIsAuto = false;
         IsEndingRecording = true; // Record stays off until the name box, closing and renaming are done
-        try { await EndRecordingAsync(writer, _lastRecordingPath, announce); }
-        finally { OnUi(() => IsEndingRecording = false); }
+        try { await EndRecordingAsync(writer, _lastRecordingPath, announce, auto); }
+        finally
+        {
+            OnUi(() =>
+            {
+                IsEndingRecording = false;
+                StartPendingAutoRecording(); // a fault while the name box was open
+            });
+        }
     }
 
-    private async Task EndRecordingAsync(LiveRecordingWriter writer, string? path, bool announce)
+    private async Task EndRecordingAsync(LiveRecordingWriter writer, string? path, bool announce, bool auto)
     {
         string? status = null;
 
-        var name = SuggestName(_polled);
+        var name = auto ? AutoRecordingName() : SuggestName(_polled);
         try
         {
             var answer = await AskNameOnUiAsync(name);

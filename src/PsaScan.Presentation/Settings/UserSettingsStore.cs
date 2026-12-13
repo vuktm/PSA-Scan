@@ -4,7 +4,7 @@ namespace PsaScan.Presentation.Settings;
 
 /// <summary>
 /// Small per-user settings file (<c>settings.json</c>): which live readings are ticked and which ECU model
-/// was detected or chosen per VIN and module. Writes are atomic (temp file + move); a corrupt file is
+/// was detected or chosen per VIN and module, and the auto-record on fault toggle. Writes are atomic (temp file + move); a corrupt file is
 /// kept as <c>settings.json.bad</c> and the store starts empty.
 /// </summary>
 public class UserSettingsStore
@@ -58,6 +58,21 @@ public class UserSettingsStore
         }
     }
 
+    /// <summary>Live data's "Auto-record on fault" toggle. Off by default.</summary>
+    public bool AutoRecordOnFault
+    {
+        get { lock (_lock) return _data.AutoRecordOnFault; }
+        set
+        {
+            lock (_lock)
+            {
+                if (_data.AutoRecordOnFault == value) return;
+                _data.AutoRecordOnFault = value;
+                Save();
+            }
+        }
+    }
+
     public IReadOnlyCollection<string> CheckedReadings
     {
         get { lock (_lock) return _data.Checked.OrderBy(x => x, StringComparer.Ordinal).ToList(); }
@@ -99,5 +114,6 @@ public class UserSettingsStore
     {
         public HashSet<string> Checked { get; set; } = new(StringComparer.Ordinal);
         public Dictionary<string, Dictionary<string, string>> Models { get; set; } = new(StringComparer.Ordinal);
+        public bool AutoRecordOnFault { get; set; }
     }
 }

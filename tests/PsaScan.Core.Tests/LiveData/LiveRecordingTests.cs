@@ -345,4 +345,32 @@ public class LiveRecordingTests : IDisposable
         n.Length.Should().Be(80);
         LiveRecording.SuggestFileName(new string('x', 79) + " yyy").Should().Be(new string('x', 79), "trailing space is trimmed after cutting");
     }
+    [Fact]
+    public async Task Past_cycles_written_first_keep_their_times_and_the_flush_still_follows_the_clock()
+    {
+        // Auto-record writes the buffered last minute first: cycle times before the header start and before "now".
+        var clock = new ManualClock();
+        var now = clock.GetUtcNow();
+        var path = P();
+        var w = LiveRecordingWriter.Create(path, Header() with { Start = now.AddSeconds(-60) }, clock);
+        for (var s = 60; s >= 1; s--) w.Add(Cycle(now.AddSeconds(-s), 1000 + s, "a"));
+        w.AddMarker(new Marker(now.AddSeconds(-0.5), "Engine light on"));
+
+        // The flush follows the clock (1 s after the last), not the (past) cycle times.
+        clock.Advance(TimeSpan.FromSeconds(1));
+        w.Add(Cycle(now.AddSeconds(1), 900, "b"));
+        var f = LiveRecording.Read(Copy(path));
+        f.Samples.Select(x => x.Time).Distinct().Should().HaveCount(61).And.BeInAscendingOrder();
+        f.Samples[0].Time.Should().Be(now.AddSeconds(-60));
+        f.Markers.Should().ContainSingle().Which.Time.Should().Be(now.AddSeconds(-0.5));
+        await w.DisposeAsync();
+    }
+
+    private string Copy(string path)
+    {
+        var copy = P(Guid.NewGuid().ToString("N") + ".psalive");
+        using (var src = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+        using (var dst = File.Create(copy)) src.CopyTo(dst);
+        return copy;
+    }
 }

@@ -27,6 +27,10 @@ public record LiveSample(DateTimeOffset Time, string ReadingId, byte[]? Raw, Dec
 /// <item>Cycles run back to back with no delay, except that a cycle in which no request got a positive answer is
 /// followed by a 250 ms back-off (on the injected clock, cancellable), so an adapter that fails instantly cannot
 /// turn the loop into a hot spin flooding <see cref="CycleCompleted"/>.</item>
+/// <item>A request with <see cref="LiveRequest.MinInterval"/> (auto-record's <c>01 01</c>, every 3 s) is sent only when
+/// that long has passed on the clock since it was last due; otherwise it is skipped. Skipping is not a failure: a
+/// cycle in which nothing at all was due sends nothing, publishes nothing and waits until the next request is due
+/// (no 250 ms back-off).</item>
 /// <item>Every payload (plan, session, tester present) is checked with <see cref="LiveRequestPlan.IsAllowed"/>.</item>
 /// <item>Cancellation returns without an exception. <see cref="AdapterDisconnectedException"/> publishes a final
 /// cycle where every reading is no answer, then is rethrown.</item>
@@ -70,7 +74,11 @@ public sealed class LivePoller : IAsyncDisposable
         _timeout = timeout;
     }
 
-    /// <summary>Raised once per full pass with one sample per reading of the plan, in plan order.</summary>
+    /// <summary>
+    /// Raised once per full pass with one sample per reading of the plan, in plan order — except readings of a
+    /// request with a <see cref="LiveRequest.MinInterval"/> that was not due this pass, which give no sample. A pass
+    /// with no samples at all is not raised.
+    /// </summary>
     public event Action<IReadOnlyList<LiveSample>>? CycleCompleted;
 
     /// <summary>Readings decoded Ok over the last 2 s (by the clock), per second. 0 when not running.</summary>
@@ -121,6 +129,7 @@ public sealed class LivePoller : IAsyncDisposable
         var modules = new Dictionary<ushort, ModuleState>();
         foreach (var r in plan) modules.TryAdd(r.RequestId, new ModuleState());
         var readingCount = plan.Sum(r => r.Readings.Count);
+        var lastDue = new DateTimeOffset?[plan.Count]; // per plan index: when an interval request was last due
         lock (_rateEvents) _rateEvents.Clear();
 
         try
@@ -131,10 +140,25 @@ public sealed class LivePoller : IAsyncDisposable
                 var done = new HashSet<ushort>(); // modules whose remaining requests are not sent this cycle
                 var samples = new List<LiveSample>(readingCount);
                 var anyPositive = false;
+                var anySent = false;
+                DateTimeOffset? nextDue = null; // earliest time a skipped interval request is due again
 
-                foreach (var req in plan)
+                for (var i = 0; i < plan.Count; i++)
                 {
+                    var req = plan[i];
                     ct.ThrowIfCancellationRequested();
+                    if (req.MinInterval is { } interval)
+                    {
+                        var now0 = _clock.GetUtcNow();
+                        if (lastDue[i] is { } last && now0 - last < interval)
+                        {
+                            var due = last + interval;
+                            if (nextDue is null || due < nextDue) nextDue = due;
+                            continue; // not due: no request, no sample
+                        }
+                        lastDue[i] = now0;
+                    }
+
                     var m = modules[req.RequestId];
                     if (!attempt.Contains(req.RequestId) || done.Contains(req.RequestId))
                     {
@@ -142,6 +166,7 @@ public sealed class LivePoller : IAsyncDisposable
                         continue;
                     }
 
+                    anySent = true;
                     var (data, stopModule) = await PollAsync(req, m, ct).ConfigureAwait(false);
                     if (stopModule) done.Add(req.RequestId);
                     if (data == null)
@@ -163,8 +188,18 @@ public sealed class LivePoller : IAsyncDisposable
                 }
 
                 RecordRate(_clock.GetUtcNow(), 0);
-                CycleCompleted?.Invoke(samples);
-                if (!anyPositive) await Task.Delay(NoAnswerBackOff, _clock, ct).ConfigureAwait(false);
+                if (samples.Count > 0) CycleCompleted?.Invoke(samples);
+                if (anySent)
+                {
+                    if (!anyPositive) await Task.Delay(NoAnswerBackOff, _clock, ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    // Nothing was due (only interval requests left, e.g. 01 01 alone): not a failure, so no back-off;
+                    // wait until the next one is due instead of spinning.
+                    var wait = nextDue is { } d ? d - _clock.GetUtcNow() : NoAnswerBackOff;
+                    if (wait > TimeSpan.Zero) await Task.Delay(wait, _clock, ct).ConfigureAwait(false);
+                }
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)

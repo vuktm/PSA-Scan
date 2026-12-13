@@ -1125,6 +1125,27 @@ public class LiveDataViewModelTests
     }
 
     [Fact]
+    public async Task Shutting_down_while_recording_uses_the_suggested_name_without_asking()
+    {
+        var clock = new ManualClock();
+        using var rig = LiveRig(clock);
+        var vm = rig.LiveData;
+        await ConnectAsync(rig);
+        await vm.ApplyPresetCommand.ExecuteAsync("Basics");
+        await vm.StartCommand.ExecuteAsync(null);
+        await vm.ToggleRecordCommand.ExecuteAsync(null);
+        vm.IsRecording.Should().BeTrue(vm.StatusText);
+
+        vm.BeginShutdown();
+        await rig.Connection.CloseConnectionAsync();
+
+        vm.IsRunning.Should().BeFalse();
+        vm.IsEndingRecording.Should().BeFalse();
+        rig.NameSuggestions.Should().BeEmpty("no name box while the app closes");
+        Directory.GetFiles(rig.RecordingsFolder).Select(Path.GetFileName).Should().Equal("C4 Picasso – Basics.psalive");
+    }
+
+    [Fact]
     public async Task Add_readings_lists_modules_and_adds_selected()
     {
         var clock = new ManualClock();

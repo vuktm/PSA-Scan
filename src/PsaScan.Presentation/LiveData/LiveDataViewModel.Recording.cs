@@ -10,6 +10,14 @@ public sealed partial class LiveDataViewModel
 {
     // ---- recording ----------------------------------------------------------------------------------------
 
+    private volatile bool _shuttingDown;
+
+    /// <summary>
+    /// The app is closing (the window's close path, before the connection is closed): a recording that ends from
+    /// here on is saved under its suggested name without asking.
+    /// </summary>
+    public void BeginShutdown() => _shuttingDown = true;
+
     private bool CanToggleRecord() => IsPolling && !IsEndingRecording;
 
     [RelayCommand(CanExecute = nameof(CanToggleRecord))]
@@ -102,12 +110,15 @@ public sealed partial class LiveDataViewModel
         string? status = null;
 
         var name = auto ? AutoRecordingName() : SuggestName(_polled);
-        try
+        if (!_shuttingDown) // the app is closing: no name box, the suggestion is the name
         {
-            var answer = await AskNameOnUiAsync(name);
-            if (!string.IsNullOrWhiteSpace(answer)) name = answer.Trim();
+            try
+            {
+                var answer = await AskNameOnUiAsync(name);
+                if (!string.IsNullOrWhiteSpace(answer)) name = answer.Trim();
+            }
+            catch (Exception) { /* the box failed: the suggestion will do */ }
         }
-        catch (Exception) { /* the box failed: the suggestion will do */ }
 
         try
         {

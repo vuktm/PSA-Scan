@@ -545,6 +545,29 @@ public sealed class LiveDataPageTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Closing_the_app_while_recording_keeps_the_suggested_name_without_asking()
+    {
+        var asked = new List<string>();
+        var shell = Shell(ask: s => { asked.Add(s); return Task.FromResult<string?>("Should not be asked"); });
+        var window = ShowWindow(shell, LivePage);
+        await ConnectSimulatorAsync(shell);
+        var live = shell.LiveData;
+        await live.ApplyPresetCommand.ExecuteAsync("Basics");
+        await live.StartCommand.ExecuteAsync(null);
+        await Until(() => live.IsPolling, "polling");
+        Click(window, Find<Button>(window, "RecordButton"));
+        await Until(() => live.IsRecording, "recording");
+
+        window.Close(); // the window holds itself open while the connection shuts down, then closes
+        await Until(() => !window.IsVisible, "the window closes", 10000);
+
+        asked.Should().BeEmpty("no name box while the app closes");
+        live.IsRunning.Should().BeFalse();
+        Directory.GetFiles(Path.Combine(_user, "recordings")).Select(Path.GetFileName)
+            .Should().Equal("C4 Picasso – Basics.psalive");
+    }
+
+    [AvaloniaFact]
     public async Task Injector_balance_panel_binds_follows_the_demo_and_hides_for_other_presets()
     {
         var sink = new BindingErrorSink();

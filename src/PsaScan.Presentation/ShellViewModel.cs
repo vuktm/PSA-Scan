@@ -49,6 +49,16 @@ public partial class ShellViewModel : ObservableObject
 
     [ObservableProperty] private NavItem selectedNav;
 
+    /// <summary>
+    /// The app is closing: a running recording is saved under its suggested name (no name box), then the connection
+    /// is closed, which stops live data and any other operation.
+    /// </summary>
+    public Task ShutdownAsync()
+    {
+        LiveData.BeginShutdown();
+        return Connection.CloseConnectionAsync();
+    }
+
     /// <summary>Leaving the Live data page stops polling (and closes any recording).</summary>
     partial void OnSelectedNavChanged(NavItem? oldValue, NavItem newValue)
     {

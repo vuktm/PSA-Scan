@@ -200,6 +200,47 @@ public class LiveDataViewModelTests
     }
 
     [Fact]
+    public async Task Settings_that_cannot_be_saved_are_reported_once_and_kept()
+    {
+        using var rig = new Rig(realDatabase: true);
+        var vm = rig.LiveData;
+        await vm.ApplyPresetCommand.ExecuteAsync("Basics");
+        // settings.json turns into a folder: every save fails (like a read-only or locked settings folder).
+        File.Delete(Path.Combine(rig.SettingsFolder, "settings.json"));
+        Directory.CreateDirectory(Path.Combine(rig.SettingsFolder, "settings.json"));
+
+        vm.ToggleCheckedCommand.Execute(vm.Rows[0]);
+
+        vm.Rows[0].IsChecked.Should().BeTrue();
+        rig.Settings.IsChecked(vm.Rows[0].Id).Should().BeTrue("kept in memory");
+        vm.StatusText.Should().StartWith("Settings couldn't be saved: ");
+        vm.StatusText = "";
+        vm.ToggleCheckedCommand.Execute(vm.Rows[1]);
+        vm.StatusText.Should().BeEmpty("told once, not on every change");
+
+        Directory.Delete(Path.Combine(rig.SettingsFolder, "settings.json"));
+        vm.ToggleCheckedCommand.Execute(vm.Rows[2]);
+        rig.Settings.LastSaveError.Should().BeNull();
+        new UserSettingsStore(rig.SettingsFolder).IsChecked(vm.Rows[0].Id).Should().BeTrue("the retry saved the earlier change");
+    }
+
+    [Fact]
+    public void Settings_problem_at_startup_shows_in_live_status()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "psa-file-" + Guid.NewGuid().ToString("N"));
+        File.WriteAllText(folder, "a file where the settings folder should be");
+        try
+        {
+            using var rig = new Rig(realDatabase: true);
+            var vm = new LiveDataViewModel(rig.Connection, Rig.LiveCatalog, new UserSettingsStore(folder),
+                LivePresets.Load(Path.Combine(Rig.B78Folder, "live-presets.json")), EcuSupplierMap.Load(Rig.B78Folder),
+                rig.RecordingsFolder, rig.Saver, () => Task.FromResult<string?>(null), n => Task.FromResult<string?>(n), a => a());
+            vm.StatusText.Should().StartWith("Settings couldn't be saved: ");
+        }
+        finally { File.Delete(folder); }
+    }
+
+    [Fact]
     public async Task Checked_state_persists_via_settings()
     {
         using var rig = new Rig(realDatabase: true);

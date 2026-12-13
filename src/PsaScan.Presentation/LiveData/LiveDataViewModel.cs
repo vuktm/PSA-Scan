@@ -78,6 +78,9 @@ public sealed partial class LiveDataViewModel : ObservableObject
         _openRecordingFile = openRecordingFile;
         _connection.PropertyChanged += OnConnectionChanged;
         autoRecordOnFault = _autoRecordOn = settings.AutoRecordOnFault;
+        // Settings I/O never stops the app: a problem is told once in the status line, the settings stay in memory.
+        statusText = settings.TakeStartupProblem() ?? "";
+        settings.SaveFailed += (_, message) => OnUi(() => StatusText = message);
         InjectorBalance = new InjectorBalanceViewModel(Rows, InjectorBalanceIds);
     }
 
@@ -317,8 +320,8 @@ public sealed partial class LiveDataViewModel : ObservableObject
         if (model is null || !_catalog.ModelsFor(EngineModule).Contains(model)) return;
         EngineModel = model;
         NeedsModelChoice = false;
+        StatusText = $"Engine ECU: {model}"; // before saving: a failed save's message replaces it
         if (_connection.Vin is { } vin) _settings.SetModel(vin, EngineModule, model);
-        StatusText = $"Engine ECU: {model}";
     }
 
     /// <summary>Known, stored for the VIN, detected, or (false) the picker is shown.</summary>

@@ -140,22 +140,70 @@ public sealed class LiveGraph : UserControl
         }, DispatcherPriority.Background);
     }
 
-    /// <summary>Longest legend label.</summary>
+    /// <summary>Longest legend label with up to three lines.</summary>
     public const int LegendMax = 30;
 
+    /// <summary>Longest legend label with four lines: four Y axes leave a narrow plot, and the legend sits inside it.</summary>
+    public const int LegendMaxFour = 22;
+
     /// <summary>
-    /// The legend labels for the graphed readings, at most <paramref name="max"/> characters, told apart from each
-    /// other: "name (units)" when that fits. A longer one drops its units (they are on the line's own axis, in its
-    /// colour) and keeps the end of the name, where graphed names usually differ ("…injector flow rate cylinder 2").
-    /// If that makes two labels the same, the long ones keep their start and end instead ("Left bank…sensor reading").
+    /// The legend labels for the graphed readings, short enough for the plot and told apart from each other:
+    /// "name (units)" when every one fits. Otherwise a long one drops its units (they are on the line's own axis, in its
+    /// colour), loses the words every graphed name starts with ("…cylinder 2" for the four injectors) and keeps the end
+    /// of what is left. If two labels still come out the same (or one is just the end of another), each keeps its start and end ("Left bank…sensor reading"),
+    /// and as a last resort the words from where the names differ ("…soot in the particle…").
     /// </summary>
-    public static IReadOnlyList<string> LegendLabels(IReadOnlyList<(string Name, string Units)> series, int max = LegendMax)
+    public static IReadOnlyList<string> LegendLabels(IReadOnlyList<(string Name, string Units)> series, int? max = null)
     {
+        var limit = max ?? (series.Count >= LiveDataViewModel.MaxGraphed ? LegendMaxFour : LegendMax);
         var full = series.Select(s => s.Units.Length > 0 ? $"{s.Name} ({s.Units})" : s.Name).ToList();
-        if (full.All(f => f.Length <= max)) return full;
-        var labels = full.Select((f, i) => f.Length <= max ? f : "…" + Tail(series[i].Name, max - 1)).ToList();
-        if (labels.Distinct(StringComparer.Ordinal).Count() == labels.Count) return labels;
-        return full.Select((f, i) => f.Length <= max ? f : StartAndEnd(series[i].Name, max)).ToList();
+        if (full.All(f => f.Length <= limit)) return full;
+        var names = series.Select(s => s.Name).ToList();
+        var stripped = StripSharedWords(names);
+
+        var attempts = new Func<int, string>[]
+        {
+            i => KeepEnd(stripped[i], limit),
+            i => StartAndEnd(names[i], limit),
+            i => FromDifference(names, i, limit),
+        };
+        List<string> labels = full;
+        foreach (var attempt in attempts)
+        {
+            labels = full.Select((f, i) => f.Length <= limit ? f : attempt(i)).ToList();
+            if (TellApart(labels)) break;
+        }
+        return labels;
+    }
+
+    /// <summary>All different, and no "…end" label is just the end of another ("…in the particle filter").</summary>
+    private static bool TellApart(IReadOnlyList<string> labels)
+    {
+        if (labels.Distinct(StringComparer.Ordinal).Count() != labels.Count) return false;
+        var cores = labels.Select(l => l.TrimStart('…')).ToList();
+        return !labels.Where((l, i) => l.StartsWith('…')
+            && cores.Where((_, j) => j != i).Any(c => c.EndsWith(cores[i], StringComparison.Ordinal))).Any();
+    }
+
+    private static string[] Words(string text) => text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>Leading words all the names share (at least two) become "…" plus the last of them: "…cylinder 2".</summary>
+    private static IReadOnlyList<string> StripSharedWords(IReadOnlyList<string> names)
+    {
+        if (names.Count < 2) return names;
+        var words = names.Select(Words).ToList();
+        var shared = 0;
+        while (words.All(w => w.Length > shared + 1) && words.All(w => w[shared] == words[0][shared])) shared++;
+        if (shared < 2) return names;
+        return words.Select(w => "…" + string.Join(' ', w.Skip(shared - 1))).ToList();
+    }
+
+    /// <summary>"…" and the end of the text (from a word start if it can), at most <paramref name="max"/> characters.</summary>
+    private static string KeepEnd(string text, int max)
+    {
+        if (text.Length <= max) return text;
+        var core = text.StartsWith('…') ? text[1..] : text;
+        return "…" + Tail(core, max - 1);
     }
 
     /// <summary>The end of <paramref name="text"/>, at most <paramref name="length"/> characters, from a word start if it can.</summary>
@@ -178,6 +226,27 @@ public sealed class LiveGraph : UserControl
         var space = head.LastIndexOf(' ');
         if (space > 0) head = head[..space];
         return head + "…" + Tail(text, max - 1 - head.Length);
+    }
+
+    /// <summary>From the first word where this name differs from the others whose labels collided, cut to fit.</summary>
+    private static string FromDifference(IReadOnlyList<string> names, int index, int max)
+    {
+        var mine = Words(names[index]);
+        var first = 0;
+        for (var j = 0; j < names.Count; j++)
+        {
+            if (j == index) continue;
+            var other = Words(names[j]);
+            var k = 0;
+            while (k < mine.Length - 1 && k < other.Length && mine[k] == other[k]) k++;
+            first = Math.Max(first, k);
+        }
+        var rest = (first > 0 ? "…" : "") + string.Join(' ', mine.Skip(first));
+        if (rest.Length <= max) return rest;
+        var cut = rest[..(max - 1)];
+        var space = cut.LastIndexOf(' ');
+        if (space > 1) cut = cut[..space];
+        return cut + "…";
     }
 
     private Color ThemeColor(string key, string fallback) =>

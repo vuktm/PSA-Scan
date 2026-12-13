@@ -745,7 +745,18 @@ public sealed class LiveDataPageTests : IDisposable
         labels.Should().OnlyHaveUniqueItems();
         labels.Should().OnlyContain(l => l.Length <= LiveGraph.LegendMax);
         for (var n = 1; n <= 4; n++) labels[n - 1].Should().EndWith($"cylinder {n}");
-        labels[1].Should().Be("…injector flow rate cylinder 2");
+        labels[1].Should().Be("…cylinder 2", "the words all four share are dropped, so the legend fits a narrow graph");
+
+        // With four lines the plot is narrow: labels are kept shorter.
+        var fourLong = new[] { "Total weight of soot in the particle filter", "Distance travelled since the last regeneration",
+            "Total weight of additive deposited in the particle filter", "Difference in pressure between particulate emission filter input/output" };
+        LiveGraph.LegendLabels(fourLong.Select(n => (n, "")).ToList())
+            .Should().OnlyHaveUniqueItems().And.OnlyContain(l => l.Length <= LiveGraph.LegendMaxFour);
+        // "…in the particle filter" would be just the end of "…soot in the particle filter": not told apart.
+        var three = LiveGraph.LegendLabels(fourLong.Take(3).Select(n => (n, "x")).ToList());
+        three.Should().OnlyHaveUniqueItems().And.OnlyContain(l => l.Length <= LiveGraph.LegendMax);
+        three[0].Should().Contain("soot");
+        three[2].Should().Contain("additive");
 
         // Short names keep their units; names that differ only at the start are shortened in the middle.
         LiveGraph.LegendLabels(new[] { ("Engine speed", "rpm") }).Should().Equal("Engine speed (rpm)");

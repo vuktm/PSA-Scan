@@ -140,7 +140,45 @@ public sealed class LiveGraph : UserControl
         }, DispatcherPriority.Background);
     }
 
-    private static string Shorten(string text) => text.Length <= 30 ? text : text[..28] + "…";
+    /// <summary>Longest legend label.</summary>
+    public const int LegendMax = 30;
+
+    /// <summary>
+    /// The legend labels for the graphed readings, at most <paramref name="max"/> characters, told apart from each
+    /// other: "name (units)" when that fits. A longer one drops its units (they are on the line's own axis, in its
+    /// colour) and keeps the end of the name, where graphed names usually differ ("…injector flow rate cylinder 2").
+    /// If that makes two labels the same, the long ones keep their start and end instead ("Left bank…sensor reading").
+    /// </summary>
+    public static IReadOnlyList<string> LegendLabels(IReadOnlyList<(string Name, string Units)> series, int max = LegendMax)
+    {
+        var full = series.Select(s => s.Units.Length > 0 ? $"{s.Name} ({s.Units})" : s.Name).ToList();
+        if (full.All(f => f.Length <= max)) return full;
+        var labels = full.Select((f, i) => f.Length <= max ? f : "…" + Tail(series[i].Name, max - 1)).ToList();
+        if (labels.Distinct(StringComparer.Ordinal).Count() == labels.Count) return labels;
+        return full.Select((f, i) => f.Length <= max ? f : StartAndEnd(series[i].Name, max)).ToList();
+    }
+
+    /// <summary>The end of <paramref name="text"/>, at most <paramref name="length"/> characters, from a word start if it can.</summary>
+    private static string Tail(string text, int length)
+    {
+        if (text.Length <= length) return text;
+        var start = text.Length - length;
+        if (text[start - 1] != ' ')
+        {
+            var space = text.IndexOf(' ', start);
+            if (space >= 0 && space < text.Length - 1) start = space + 1;
+        }
+        return text[start..];
+    }
+
+    private static string StartAndEnd(string text, int max)
+    {
+        if (text.Length <= max) return text;
+        var head = text[..((max - 1) / 2)];
+        var space = head.LastIndexOf(' ');
+        if (space > 0) head = head[..space];
+        return head + "…" + Tail(text, max - 1 - head.Length);
+    }
 
     private Color ThemeColor(string key, string fallback) =>
         this.TryFindResource(key, ActualThemeVariant, out var r) && r is ISolidColorBrush b
@@ -178,6 +216,7 @@ public sealed class LiveGraph : UserControl
         var drawn = new List<string>();
         var drawnB = new List<string>();
         var comparison = Replay?.Comparison;
+        var legends = LegendLabels(rows.Select(r => (r.Name, r.Units)).ToList());
         for (var i = 0; i < rows.Count; i++)
         {
             var row = rows[i];
@@ -198,7 +237,7 @@ public sealed class LiveGraph : UserControl
             var points = row.History.Points;
             var xs = points.Select(p => ((p.Time - (start ?? newest)).TotalSeconds)).ToArray();
             var ys = points.Select(p => p.Value).ToArray();
-            var legend = Shorten(row.Units.Length > 0 ? $"{row.Name} ({row.Units})" : row.Name);
+            var legend = legends[i];
             if (xs.Length > 0)
             {
                 var line = plot.Add.ScatterLine(xs, ys, colour);

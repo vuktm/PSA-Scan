@@ -148,6 +148,9 @@ public sealed class LiveDataPageTests : IDisposable
             TableRows(window).Should().HaveCount(3, "vehicle speed is only in B and gets its own row");
             var cells = window.GetVisualDescendants().OfType<Control>().Where(c => c.Name == "ComparisonCells").ToList();
             cells.Should().HaveCount(3).And.OnlyContain(c => c.IsEffectivelyVisible);
+            // The name column is narrow with the comparison columns: names wrap at spaces only, never mid-word.
+            window.GetVisualDescendants().OfType<TextBlock>().Where(t => t.Name == "ReadingName").Should().HaveCount(3)
+                .And.OnlyContain(t => t.TextWrapping == TextWrapping.WrapWithOverflow && t.IsEffectivelyVisible);
             var rpmTexts = cells[0].GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToList();
             rpmTexts.Should().Equal("800", "2250", "1525", "900", "1660", "1280", "-245");
             cells[1].GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).Skip(3).Should()
@@ -463,6 +466,34 @@ public sealed class LiveDataPageTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void Enter_in_the_add_readings_search_box_does_not_add_or_close()
+    {
+        var shell = Shell();
+        var vm = AddReadingsViewModel.Build(
+            shell.Connection.Vehicles.Single(v => v.Id == "citroen-c4-picasso-b78"), ReadingCatalogFor(shell), Edc, _ => false, _ => false);
+        var dialog = new AddReadingsDialog(vm);
+        var closed = false;
+        dialog.Closed += (_, _) => closed = true;
+        dialog.Show();
+        Dispatcher.UIThread.RunJobs();
+        var search = Find<TextBox>(dialog, "SearchBox");
+        search.IsFocused.Should().BeTrue("the dialog opens on the search box");
+        vm.VisibleReadings[0].IsSelected = true;
+
+        search.Text = "soot";
+        dialog.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Dispatcher.UIThread.RunJobs();
+
+        closed.Should().BeFalse("Enter after typing a search must not press Add");
+        dialog.IsVisible.Should().BeTrue();
+        search.Text.Should().Be("soot");
+
+        Click(dialog, Find<Button>(dialog, "AddButton")); // Add still works
+        Dispatcher.UIThread.RunJobs();
+        closed.Should().BeTrue();
+    }
+
+    [AvaloniaFact]
     public void Recording_name_box_enter_accepts_and_escape_cancels()
     {
         var box = new RecordingNameDialog("C4 Picasso – DPF check");
@@ -616,7 +647,7 @@ public sealed class LiveDataPageTests : IDisposable
             ToolTip.GetTip(n).Should().Be(n.Text, "the full name is in the tooltip");
             // Headless text measurement is not real font metrics, so check the settings rather than line counts:
             // the name wraps as far as it needs and is never trimmed (the screenshots show typical names on 1-2 lines).
-            n.TextWrapping.Should().Be(TextWrapping.Wrap);
+            n.TextWrapping.Should().Be(TextWrapping.WrapWithOverflow, "wrapped at spaces only, never mid-word");
             n.TextTrimming.Should().Be(TextTrimming.None);
             n.MaxLines.Should().Be(0);
             n.TextLayout.TextLines.Should().OnlyContain(l => !l.HasCollapsed, $"\"{n.Text}\" is cut off");
@@ -678,5 +709,30 @@ public sealed class LiveDataPageTests : IDisposable
             Logger.Sink = previous;
         }
         sink.Errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Legend_labels_stay_distinguishable()
+    {
+        var injectors = Enumerable.Range(1, 4)
+            .Select(n => ($"Correction of injector flow rate cylinder {n}", "mg/stroke")).ToList();
+
+        var labels = LiveGraph.LegendLabels(injectors);
+
+        labels.Should().OnlyHaveUniqueItems();
+        labels.Should().OnlyContain(l => l.Length <= LiveGraph.LegendMax);
+        for (var n = 1; n <= 4; n++) labels[n - 1].Should().EndWith($"cylinder {n}");
+        labels[1].Should().Be("…injector flow rate cylinder 2");
+
+        // Short names keep their units; names that differ only at the start are shortened in the middle.
+        LiveGraph.LegendLabels(new[] { ("Engine speed", "rpm") }).Should().Equal("Engine speed (rpm)");
+        var sameEnd = LiveGraph.LegendLabels(new[]
+        {
+            ("Left bank exhaust gas temperature sensor reading", "°C"),
+            ("Right bank exhaust gas temperature sensor reading", "°C"),
+        });
+        sameEnd.Should().OnlyHaveUniqueItems().And.OnlyContain(l => l.Length <= LiveGraph.LegendMax);
+        sameEnd[0].Should().StartWith("Left");
+        sameEnd[1].Should().StartWith("Right");
     }
 }

@@ -286,7 +286,7 @@
                                                   ToolTip.Tip="Show on the graph (up to 4)"
                                                   IsChecked="{Binding IsGraphed, Mode=OneWay}" Click="OnGraphTick" />
                                         <TextBlock x:Name="ReadingName" Grid.Column="1" Classes="cell" Text="{Binding Name}" ToolTip.Tip="{Binding Name}"
-                                                   TextWrapping="Wrap" TextTrimming="None" Margin="0,0,6,0" />
+                                                   TextWrapping="WrapWithOverflow" TextTrimming="None" Margin="0,0,6,0" />
                                         <TextBlock x:Name="UnverifiedMark" Grid.Column="2" Classes="unverified" IsVisible="{Binding IsUnverified}" />
                                         <StackPanel Grid.Column="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4">
                                             <TextBlock x:Name="ValueText" Classes="cell number value" FontWeight="SemiBold"
@@ -301,7 +301,7 @@
                                             <TextBlock Grid.Column="1" Classes="cell number quiet"
                                                        Text="{Binding Max, Converter={x:Static conv:LiveConverters.Number}}" />
                                             <TextBlock Grid.Column="2" Classes="cell quiet" Margin="10,0,0,0" Text="{Binding ModuleName}"
-                                                       TextWrapping="Wrap" MaxLines="2" ToolTip.Tip="{Binding ModuleName}" />
+                                                       TextWrapping="WrapWithOverflow" MaxLines="2" ToolTip.Tip="{Binding ModuleName}" />
                                         </Grid>
                                         <Panel Grid.Column="4" IsVisible="{Binding IsCompared}">
                                             <Grid x:Name="ComparisonCells" ColumnDefinitions="58,58,58,58,58,58,64"

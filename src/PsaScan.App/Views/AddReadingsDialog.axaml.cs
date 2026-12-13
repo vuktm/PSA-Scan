@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using PsaScan.Presentation.LiveData;
 
@@ -15,6 +16,8 @@ public partial class AddReadingsDialog : Window
         InitializeComponent();
         DataContext = vm;
         Opened += (_, _) => SearchBox.Focus();
+        // Enter after typing a search must not press the default Add button (it would add and close at once).
+        SearchBox.AddHandler(KeyDownEvent, (_, e) => { if (e.Key == Key.Enter) e.Handled = true; }, RoutingStrategies.Tunnel);
     }
 
     private void OnAdd(object? sender, RoutedEventArgs e) => Close(true);

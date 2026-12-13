@@ -53,11 +53,19 @@ public static class CompositionRoot
         var readings = ReadingCatalog.Load(dataRoot, liveVehicle);
 
         var log = new TrafficLog();
-        var connection = new ConnectionViewModel(database, log, channelFactory ?? DefaultChannelFactory(dataRoot, readings), listPorts)
+        var user = userFolder ?? DefaultUserFolder;
+        var createChannel = channelFactory ?? DefaultChannelFactory(dataRoot, readings);
+        var ecuCapture = new EcuCaptureOptions(Path.Combine(user, "ecu-captures"), (s, target) => s.Kind switch
+        {
+            AdapterKind.Serial => createChannel(s),
+            AdapterKind.Simulator => new SimulatorChannel(TrafficLog.FromJson(
+                File.ReadAllText(Path.Combine(dataRoot, "recordings", $"{target.Id}-identification-demo.json")))),
+            _ => throw new InvalidOperationException("ECU capture requires the simulator or a serial adapter.")
+        }, confirm);
+        var connection = new ConnectionViewModel(database, log, createChannel, listPorts, ecuCapture)
         {
             Host = DefaultWiFiHost,
         };
-        var user = userFolder ?? DefaultUserFolder;
         var settings = new UserSettingsStore(user);
         var faults = new FaultsViewModel(connection, catalog, saver, confirm, dispatch, docsRules, settings, readings);
         var logVm = new LogViewModel(log, saver, dispatch, pickTrafficLog);

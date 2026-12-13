@@ -20,3 +20,7 @@ Date furnizate de utilizator: model, an, motorizare, putere și adaptor vLinker 
 | Alte module | BVA `6A9 → 689`, AAS `75D → 65D`, HDC `742 → 642`, BTA `77C → 67C`, EMF `765 → 665`, potrivit echipării | Inventar după identificare, apoi DTC și parametrii disponibili |
 
 Pentru MAF, MAP, comandă EGR, turbo, presiune rampă și dozare, salvează perechi dorit/real acolo unde ambele valori există. Pentru injectoare notează unitățile, cilindrul și condiția de măsurare. DID-urile, PID-urile și formulele OEM pentru această mașină intră în profilul executabil după identificarea calculatorului și validarea răspunsurilor. Starea actuală este în `data/research/vehicles/peugeot-2008-a94.json`.
+
+## Captura de identificare
+
+Fluxul dedicat face o citire VIN și o citire UDS `22 F0 FE` la `6A8 → 688`. PSA-RE documentează această citire pentru candidați ai familiei A9, inclusiv EDC17C60 și MD1CS003. Suportul pe acest A94 urmează să fie verificat. Simulatorul salvează un răspuns sintetic complet care produce referința candidată `012008` și lasă familia ECU nedeterminată. [EDC17C60 în PSA-RE](https://github.com/prototux/PSA-RE/blob/b4f092cdd1f8001bb20d1d11861ddaf6c6c76ef2/diag/AEE2004.ev/CMM/EDC17C60/ecu.yml) · [MD1CS003 în PSA-RE](https://github.com/prototux/PSA-RE/blob/b4f092cdd1f8001bb20d1d11861ddaf6c6c76ef2/diag/AEE2010.ev/CMM/CMM_MD1CS003/ecu.yml)

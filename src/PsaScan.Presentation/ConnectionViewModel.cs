@@ -24,14 +24,20 @@ public partial class ConnectionViewModel : ObservableObject
         VehicleDatabase database,
         TrafficLog log,
         Func<ConnectionSettings, IDiagnosticChannel> channelFactory,
-        Func<IEnumerable<string>> listPorts)
+        Func<IEnumerable<string>> listPorts,
+        EcuCaptureOptions? ecuCapture = null)
     {
         _database = database;
         _log = log;
         _factory = channelFactory;
+        _ecuCapture = ecuCapture;
         Vehicles = database.Profiles;
         AvailablePorts = new ObservableCollection<string>(listPorts());
         PortName = AvailablePorts.FirstOrDefault();
+        ConnectCommand.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ConnectCommand.IsRunning)) CaptureEcuCommand.NotifyCanExecuteChanged();
+        };
     }
 
     public IReadOnlyList<VehicleProfile> Vehicles { get; }
@@ -46,12 +52,15 @@ public partial class ConnectionViewModel : ObservableObject
     /// <summary>The unwrapped channel (Elm327Channel or SimulatorChannel); exposed for tests.</summary>
     public IDiagnosticChannel? RawChannel { get; private set; }
 
-    [ObservableProperty] private AdapterKind adapterKind = AdapterKind.Serial;
-    [ObservableProperty] private string? portName;
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(CaptureEcuCommand))]
+    private AdapterKind adapterKind = AdapterKind.Serial;
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(CaptureEcuCommand))]
+    private string? portName;
     [ObservableProperty] private string? host;
     [ObservableProperty] private int port = 35000;
     [ObservableProperty] private int baudRate = 38400;
-    [ObservableProperty] private bool isConnected;
+    [ObservableProperty, NotifyCanExecuteChangedFor(nameof(CaptureEcuCommand))]
+    private bool isConnected;
     [ObservableProperty] private string status = "Not connected";
     [ObservableProperty] private string? vin;
     [ObservableProperty] private VehicleProfile? selectedVehicle;
@@ -60,6 +69,7 @@ public partial class ConnectionViewModel : ObservableObject
 
     partial void OnIsConnectedChanged(bool value)
     {
+        OnPropertyChanged(nameof(CanConfigureAdapter));
         ConnectCommand.NotifyCanExecuteChanged();
         DisconnectCommand.NotifyCanExecuteChanged();
         RunReliabilityTestCommand.NotifyCanExecuteChanged();
@@ -79,6 +89,7 @@ public partial class ConnectionViewModel : ObservableObject
 
     /// <summary>Bind the vehicle picker to this: the car cannot be changed mid-operation.</summary>
     public bool CanSelectVehicle => !IsOperationRunning;
+    public bool CanConfigureAdapter => !IsConnected && !IsOperationRunning;
 
     private readonly List<OperationScope> _operations = new();
 
@@ -95,6 +106,9 @@ public partial class ConnectionViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(IsOperationRunning));
         OnPropertyChanged(nameof(CanSelectVehicle));
+        OnPropertyChanged(nameof(CanConfigureAdapter));
+        ConnectCommand.NotifyCanExecuteChanged();
+        CaptureEcuCommand.NotifyCanExecuteChanged();
         DisconnectCommand.NotifyCanExecuteChanged();
         RunReliabilityTestCommand.NotifyCanExecuteChanged();
     }
@@ -124,6 +138,7 @@ public partial class ConnectionViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanConnect))]
     private async Task ConnectAsync()
     {
+        if (!CanConnect()) return;
         await CloseConnectionAsync();
         Status = "Connecting…";
         var settings = new ConnectionSettings(AdapterKind, PortName, Host, Port, BaudRate);
@@ -173,7 +188,7 @@ public partial class ConnectionViewModel : ObservableObject
         }
     }
 
-    private bool CanConnect() => !IsConnected;
+    private bool CanConnect() => !IsConnected && !IsOperationRunning;
 
     [RelayCommand(CanExecute = nameof(CanDisconnect))]
     private async Task DisconnectAsync()

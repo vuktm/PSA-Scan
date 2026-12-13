@@ -15,6 +15,6 @@ PC principal pentru .NET, build și simulator. Laptop Windows pentru vLinker FS 
 
 ## Ordinea primei probe
 
-1. Confirmă hardware-ul și COM-ul în Device Manager, apoi inițializarea adaptorului și bannerul prin calea de captură din build-ul de test verificat.
-2. Pe mașina staționată, pornește cu VIN standard și identificarea ECU motor pe o rută justificată. Exersează planul și filtrul exclusiv de citire înainte de orice transmisie la vehicul. La răspuns negativ sau lipsa răspunsului, salvează dovada și analizeaz-o înainte de extinderea testului.
-3. Înregistrează local modelul mașinii, starea contactului, identificarea adaptorului, COM, viteza, ruta, ora, payloadurile și rezultatul. Pentru Expert cere acordul proprietarului sau angajatorului. Interfața upstream include comenzi de ștergere a erorilor, deci folosește pentru probă doar fluxul dedicat după implementarea și verificarea filtrului.
+1. Conectează vLinker FS prin USB la laptop, identifică portul COM în Device Manager și lansează build-ul ramurii `peugeot-2008`. În **Vehicle**, selectează adaptorul serial, portul COM și **115200** baud.
+2. Cu mașina staționată, contactul pus și motorul oprit, folosește direct **Read-only ECU identification → Capture ECU identification**. Alege profilul mașinii și confirmă condițiile. Pentru Expert, confirmă acordul proprietarului sau angajatorului. Acest buton deschide propria conexiune și inițializează adaptorul. **Connect** și **Test adapter** sunt funcțiile separate din upstream.
+3. Lasă captura să se termine. Păstrează `traffic.json` și `ecu-report.json` din folderul afișat și notează starea contactului. VIN folosește `7E0 → 7E8`, iar identificarea motorului folosește `6A8 → 688`. Logul include ora, bannerul adaptorului când este disponibil, cererile și răspunsurile de diagnoză reasamblate. Raportul include portul și baud rate-ul. La refuz sau timeout, păstrează jurnalul pentru analiză înainte de o nouă probă.

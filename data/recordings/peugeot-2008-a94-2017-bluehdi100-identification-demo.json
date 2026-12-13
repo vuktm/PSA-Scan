@@ -1,0 +1,6 @@
+[
+  { "Time": "2026-12-13T00:00:00Z", "Direction": "Request", "CanId": "7E0", "Data": "09 02", "Note": "Synthetic simulator request" },
+  { "Time": "2026-12-13T00:00:01Z", "Direction": "Response", "CanId": "7E8", "Data": "49 02 01 5A 5A 5A 30 30 30 30 30 30 30 30 30 30 30 32 30 38", "Note": "Synthetic VIN, not an actual vehicle" },
+  { "Time": "2026-12-13T00:00:02Z", "Direction": "Request", "CanId": "6A8", "Data": "22 F0 FE", "Note": "Synthetic simulator request" },
+  { "Time": "2026-12-13T00:00:03Z", "Direction": "Response", "CanId": "688", "Data": "62 F0 FE 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 01 20 08", "Note": "Synthetic unidentified ECU, illustrative calibration reference" }
+]

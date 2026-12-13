@@ -16,8 +16,8 @@ Fișierele `ecu.yml` indică variante și referințe. Toate trei au `F0FE.yml` c
 
 ## Flux pentru un ECU necunoscut
 
-1. După verificarea filtrului exclusiv de citire, capturează întâi identitatea vehiculului și răspunsul ECU pe ruta aprobată. Păstrează și răspunsurile negative sau lipsa răspunsului în jurnalul complet.
-2. În aplicație, salvează jurnalul sau deschide unul existent din **Log → ECU report from saved log**. Raportul JSON conține ora, ID-ul CAN al răspunsului, octeții răspunsului pozitiv F0FE și eventual referința candidată. Rezultatul este `unresolved-ecu` până la verificarea familiei. Valoarea va lipsi pentru răspunsuri cu altă lungime, alt CAN ID sau BCD invalid. Nu folosi un răspuns pozitiv drept dovadă a modelului sau a echipării.
+1. Alege profilul K0 în **Vehicle → Read-only ECU identification** și apasă **Capture ECU identification**. Aplicația încearcă o citire VIN și o citire F0FE în sesiunea de diagnoză curentă, fără trimiterea vreunei cereri de schimbare a sesiunii. Jurnalul păstrează și răspunsurile negative sau lipsa răspunsului.
+2. Deschide `ecu-report.json` din folderul afișat. Raportul JSON conține ora, ID-ul CAN al răspunsului, octeții răspunsului pozitiv F0FE și eventual referința candidată. Rezultatul `unresolved-ecu` indică un răspuns pozitiv cu model nedeterminat. Valoarea va lipsi pentru răspunsuri cu altă lungime, alt CAN ID sau BCD invalid. Poți analiza din nou un `traffic.json` salvat din **Log → ECU report from saved log**.
 3. Compară referința cu varianta din PSA-RE și cu o a doua dovadă precum identificarea producătorului/ECU sau eticheta disponibilă. Păstrează cazul necunoscut dacă există mai multe potriviri. Pentru alte module, documentează separat echiparea și rutele constatate.
 
-Profilul de cercetare este în `data/research/vehicles/peugeot-expert-k0.json`. Exportul offline a fost testat pe PC. Captura directă de identificare și catalogul de potrivire automată rămân de implementat.
+Profilul de cercetare este în `data/research/vehicles/peugeot-expert-k0.json`. În simulator, proba K0 păstrează octeții unui răspuns sintetic cu format necunoscut și generează raportul fără o referință de calibrare. Captura pe mașină și confirmarea printr-un catalog de referințe urmează în sesiunile următoare.

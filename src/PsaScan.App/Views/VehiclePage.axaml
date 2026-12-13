@@ -23,7 +23,7 @@
 
             <!-- ===== Adapter (locked while connected) ===== -->
             <TextBlock Text="Adapter" Classes="sectionTitle" />
-            <StackPanel IsEnabled="{Binding !IsConnected}">
+            <StackPanel IsEnabled="{Binding CanConfigureAdapter}">
                 <TextBlock Text="Adapter type" Classes="fieldLabel" />
                 <ComboBox x:Name="AdapterTypeCombo" Width="360" HorizontalAlignment="Left"
                           ItemsSource="{x:Static conv:DisplayConverters.AdapterKinds}"
@@ -94,6 +94,24 @@
             </ComboBox>
             <TextBlock Text="Picked automatically from the VIN when it matches. You can also choose it yourself."
                        Classes="statusLine" />
+
+            <Separator Margin="0,20,0,12" />
+            <TextBlock Text="Read-only ECU identification" Classes="sectionTitle" />
+            <TextBlock Text="With the adapter disconnected in the app, select Simulator or a serial port above, then choose the Peugeot below."
+                       TextWrapping="Wrap" Classes="statusLine" />
+            <ComboBox x:Name="EcuCaptureTargetCombo" Width="420" HorizontalAlignment="Left"
+                      ItemsSource="{Binding EcuCaptureTargets}"
+                      SelectedItem="{Binding EcuCaptureTarget, Mode=TwoWay}"
+                      IsEnabled="{Binding CanSelectVehicle}">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="vm:EcuCaptureTarget">
+                        <TextBlock Text="{Binding Name}" />
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+            <Button x:Name="CaptureEcuButton" Content="Capture ECU identification" Command="{Binding CaptureEcuCommand}" />
+            <TextBlock Text="{Binding EcuCaptureStatus}" Classes="statusLine" TextWrapping="Wrap" />
+            <SelectableTextBlock Text="{Binding EcuCaptureFolder}" TextWrapping="Wrap" />
 
             <!-- ===== Adapter test ===== -->
             <Separator Margin="0,20,0,12" />
